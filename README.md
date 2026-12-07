@@ -32,7 +32,7 @@ This builds the static library `fasthtmlparser` and the shared one (`fasthtmlpar
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(fasthtmlparser GIT_REPOSITORY https://github.com/romanti3172/fasthtmlparser-c.git GIT_TAG v0.1.4)
+FetchContent_Declare(fasthtmlparser GIT_REPOSITORY https://github.com/romanti3172/fasthtmlparser-c.git GIT_TAG v0.1.5)
 set(FHP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(fasthtmlparser)
 target_link_libraries(your_app PRIVATE fasthtmlparser)   # or fasthtmlparser_shared
@@ -223,5 +223,10 @@ one a scraper sees: the same records out of the same pages.
 
 ## License
 
-Same terms as z3l.FastHtmlParser (see LICENSE.md): free for companies under USD 1M annual revenue and under 100
-people, a commercial license above that. This is source-available, not an OSI open-source license.
+Same terms as [z3l.FastHtmlParser](https://github.com/romanti3172/z3l.FastHtmlParser): the
+[PolyForm Small Business License 1.0.0](https://polyformproject.org/licenses/small-business/1.0.0)
+(SPDX `PolyForm-Small-Business-1.0.0`), free for individuals and for companies with fewer than 100 people and
+under about USD 1 million revenue, including commercial use; see [LICENSE.md](LICENSE.md).
+Larger companies need a one-time [commercial license](https://github.com/romanti3172/z3l.FastHtmlParser/blob/main/COMMERCIAL-LICENSE.md)
+(USD 1,000, all z3l libraries): [pricing](https://fasthtmlparser.com/#pricing).
+Source-available, not an OSI open-source license.
