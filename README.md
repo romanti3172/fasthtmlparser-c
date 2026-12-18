@@ -185,6 +185,9 @@ fhp_html_to_markdown("<h2>Title</h2><p>Some <b>bold</b> text</p>", 42, 0, a); /*
 Options are bits: `FHP_MARKDOWN_NO_LINKS` (.NET `MarkdownOptions.Links = false`: a link is written as its text) and
 `FHP_MARKDOWN_NO_IMAGES` (`Images = false`: images are left out); 0 keeps both.
 
+The conversion of a parsed page (`bench/`, MSVC, Ryzen 7 3800X): quotes 11 KB 32 µs, laptops 38 KB 53 µs, books 51 KB
+96 µs (61 µs without links and images), books x10 510 KB 0.9 ms.
+
 ## Conventions
 
 - A tag (`fhp_node`) is its index in document order; `FHP_NONE` (-1) is "no tag". Search functions take the tag to
