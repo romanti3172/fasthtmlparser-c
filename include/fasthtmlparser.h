@@ -151,6 +151,24 @@ typedef struct fhp_attr_iter {
 FHP_API void fhp_attrs_begin(const fhp_doc *doc, fhp_node n, fhp_attr_iter *it);
 FHP_API int fhp_attrs_next(fhp_attr_iter *it, fhp_str *name, fhp_str *raw_value);
 
+/* An attribute as a browser reads it (fhp_attributes). */
+typedef struct fhp_attribute {
+    fhp_str name;  /* in lower case (DATA-ID: data-id) */
+    fhp_str value; /* character references decoded, as fhp_attr gives it; "" for an attribute without a value */
+    fhp_str body;  /* the value as written in the source, as fhp_attr_raw gives it */
+    int has_value; /* 0 for <input disabled>, 1 for disabled="" */
+} fhp_attribute;
+
+typedef struct fhp_attrs {
+    const fhp_attribute *items;
+    size_t len;
+} fhp_attrs;
+
+/* All the attributes of the tag in source order, as a browser reads them: names in lower case, values decoded, and
+   of attributes with the same name only the first one (<a id=1 ID=2> has one id, 1). Empty for a comment, a doctype
+   or an XML declaration. */
+FHP_API fhp_attrs fhp_attributes(const fhp_doc *doc, fhp_node n, fhp_arena *a);
+
 /* The link a browser follows: href decoded and made absolute against the page URL; an empty or missing href gives
    the page URL. */
 FHP_API fhp_str fhp_href(const fhp_doc *doc, fhp_node n, fhp_arena *a);
@@ -160,6 +178,50 @@ FHP_API fhp_str fhp_src_from(const fhp_doc *doc, fhp_node n, const char *base_ur
 /* The address of a mailto: link / the number of a tel: link (after the first ':'), or "". */
 FHP_API fhp_str fhp_href_mail_to(const fhp_doc *doc, fhp_node n, fhp_arena *a);
 FHP_API fhp_str fhp_href_telephone(const fhp_doc *doc, fhp_node n, fhp_arena *a);
+
+/* ----- forms -----
+   A form is its <form> tag; the functions below take that tag (from fhp_form or fhp_forms) and give what a browser
+   would send when the form is submitted. */
+
+/* A name / value pair a form sends. */
+typedef struct fhp_field {
+    fhp_str name, value;
+} fhp_field;
+
+typedef struct fhp_fields {
+    const fhp_field *items;
+    size_t len;
+} fhp_fields;
+
+/* The form of a tag: the tag itself when it is a <form>; for a control with form="id" the form with that id;
+   otherwise the nearest enclosing <form>. FHP_NONE when there is none. */
+FHP_API fhp_node fhp_form(const fhp_doc *doc, fhp_node n);
+/* The forms inside scope (FHP_NONE: the document), in document order. */
+FHP_API fhp_nodes fhp_forms(const fhp_doc *doc, fhp_node scope, fhp_arena *a);
+/* The URL the form is sent to: the action attribute decoded and made absolute against the page URL, or the page URL
+   when the form has no action. */
+FHP_API fhp_str fhp_form_action(const fhp_doc *doc, fhp_node form, fhp_arena *a);
+/* "get" (the default), "post" or "dialog" (a static string). */
+FHP_API fhp_str fhp_form_method(const fhp_doc *doc, fhp_node form);
+/* "application/x-www-form-urlencoded" (the default), "multipart/form-data" or "text/plain" (a static string). */
+FHP_API fhp_str fhp_form_enctype(const fhp_doc *doc, fhp_node form);
+/* The controls of the form in document order: the input, select, textarea and button tags inside it, and those
+   outside it that name it with form="id". */
+FHP_API fhp_nodes fhp_form_controls(const fhp_doc *doc, fhp_node form, fhp_arena *a);
+/* The name / value pairs a browser sends when the form is submitted, in document order. As in a browser:
+   - controls without a name and disabled ones (disabled, or inside <fieldset disabled>) are left out;
+   - a checkbox or radio button is sent only when checked, with its value or "on"; of the radio buttons with one
+     name only the last checked one is;
+   - a select sends its selected options; one without multiple sends its last selected option, or the first option
+     that is not disabled when none is selected; an option without a value sends its text;
+   - a textarea sends its text; line breaks are sent as CR LF (in every value);
+   - submit buttons are sent only as the submitter: pass the button that is "clicked" (an ASP.NET postback often
+     needs it), or FHP_NONE; an image button sends name.x=0 and name.y=0;
+   - file inputs are left out. */
+FHP_API fhp_fields fhp_form_fields(const fhp_doc *doc, fhp_node form, fhp_node submitter, fhp_arena *a);
+/* The fields as an application/x-www-form-urlencoded body ("a=1&b=x+y"), in their order, as .NET
+   FormUrlEncodedContent writes it. a may not be NULL. */
+FHP_API fhp_str fhp_fields_encode(fhp_fields fields, fhp_arena *a);
 
 /* ----- navigation ----- */
 

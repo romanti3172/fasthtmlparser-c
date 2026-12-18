@@ -1,5 +1,5 @@
 /* Tests: the API examples of the README, and conformance with z3l.FastHtmlParser (.NET): the expected output in
- * testdata/conformance comes from the .NET version for the same pages (see the Rust port's tools/conformance). Tag
+ * testdata/conformance comes from the .NET version for the same pages (see tools/conformance). Tag
  * names, parents, depths, positions (UTF-8 byte offsets), texts, attributes, navigation and links must be exactly the
  * same, and so must the results of every XPath and CSS query of testdata/conformance/queries.json. */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
@@ -12,6 +12,7 @@
 
 #include "internal.h" /* the positions the parser keeps */
 #include "json.h"
+#include "testutil.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -34,11 +35,11 @@ void sha256_final(sha256 *s, unsigned char out[32]);
 #endif
 
 /* The page URL the .NET dump uses. */
-static const char *PAGE_URL = "https://Example.com:443/catalog/page-1.html?sort=asc#top";
+const char *PAGE_URL = "https://Example.com:443/catalog/page-1.html?sort=asc#top";
 
-static int failures;
+int failures;
 
-static void fail(const char *fmt, ...) {
+void fail(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     vfprintf(stderr, fmt, ap);
@@ -47,7 +48,7 @@ static void fail(const char *fmt, ...) {
     failures++;
 }
 
-static char *read_file(const char *path, size_t *len) {
+char *read_file(const char *path, size_t *len) {
     FILE *f = fopen(path, "rb");
     char *buf;
     long n;
@@ -71,7 +72,7 @@ static char *read_file(const char *path, size_t *len) {
 static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
 /* The sorted stems of the files with the extension in dir. */
-static char **list_dir(const char *dir, const char *ext, size_t *count) {
+char **list_dir(const char *dir, const char *ext, size_t *count) {
     char **names = NULL;
     size_t n = 0, cap = 0, el = strlen(ext);
 #ifdef _WIN32
@@ -824,6 +825,8 @@ int main(int argc, char **argv) {
     if (!only || strcmp(only, "compile") == 0) test_compile_as_dotnet();
     if (!only || strcmp(only, "queries") == 0) test_queries_as_dotnet();
     if (!only || strcmp(only, "mangled") == 0) test_mangled_pages();
+    if (!only || strcmp(only, "forms") == 0) test_forms();
+    if (!only || strcmp(only, "features") == 0) test_features_as_dotnet();
     fhp_thread_cleanup();
     if (failures) {
         printf("FAILED: %d problems\n", failures);
