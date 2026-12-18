@@ -262,6 +262,8 @@ fhp_str fhp_trim_ascii_end(fhp_str s);
 int fhp_equal_fold(fhp_str a, fhp_str b);
 /* The lower case of a code point when it is one code point (as .NET ToLowerInvariant: U+0130 stays), else c. */
 uint32_t fhp_lower_simple(uint32_t c);
+/* The upper case of a code point as .NET's OrdinalIgnoreCase compares (one char, never an ASCII one for another). */
+uint32_t fhp_upper_simple(uint32_t c);
 /* The lower-case string (Unicode, full mapping); s itself when it is lower-case ASCII already. */
 fhp_str fhp_lower_key(fhp_arena *a, fhp_str s);
 fhp_str fhp_to_lower(fhp_arena *a, fhp_str s);
@@ -371,6 +373,15 @@ fhp_str fhp_resolve_link(fhp_arena *out, fhp_str link, const fhp_url *base);
 /* css.c */
 const fhp_css_tree *fhp_doc_tree(const fhp_doc *doc);
 void fhp_doc_type_positions(const fhp_doc *doc);
+
+/* json.c */
+/* fhp_json_parse on text that stays (strings without escapes point into it); error: a static message. */
+int fhp_json_read(const char *text, size_t len, fhp_arena *a, fhp_jsons *out, const char **error, size_t *error_at);
+const fhp_json *fhp_json_get_s(const fhp_json *object, fhp_str name);
+/* The values with all they hold copied into a. */
+fhp_jsons fhp_json_copy(fhp_arena *a, fhp_jsons values);
+/* decimal.TryParse(s, AllowLeadingSign | AllowDecimalPoint, InvariantCulture). */
+int fhp_decimal_parse_plain(fhp_str s, fhp_decimal *out);
 
 /* numbers */
 void fhp_format_number(double d, fhp_buf *out);

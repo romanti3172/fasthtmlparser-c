@@ -501,6 +501,144 @@ FHP_API fhp_str fhp_sanitize(const fhp_doc *doc, fhp_node n, const fhp_sanitize_
 /* An HTML fragment or page, sanitized (no page URL: links stay as written). a may not be NULL. */
 FHP_API fhp_str fhp_sanitize_html(const char *html, size_t len, const fhp_sanitize_options *options, fhp_arena *a);
 
+/* ----- JSON -----
+   A JSON reader with the rules of System.Text.Json as JsonLd() uses it: comments are skipped, trailing commas are
+   allowed, values may follow one another ({...}{...}), nesting goes up to 64; no NaN, Infinity, single quotes or
+   other extensions. The values keep what the text says: numbers as written ("1.50", "1e3"), the members of an object
+   in their order, a name given twice twice. */
+
+enum { FHP_JSON_NULL, FHP_JSON_FALSE, FHP_JSON_TRUE, FHP_JSON_NUMBER, FHP_JSON_STRING, FHP_JSON_ARRAY, FHP_JSON_OBJECT };
+
+typedef struct fhp_json {
+    int kind;                     /* FHP_JSON_* */
+    fhp_str str;                  /* a string, its escapes decoded (UTF-8; "\u0000" gives a 0 byte, a lone surrogate
+                                     U+FFFD); a number as written */
+    const struct fhp_json *items; /* an array: its values; an object: the values of its members */
+    const fhp_str *names;         /* an object: the names of its members (escapes decoded) */
+    size_t len;                   /* the number of values / members */
+} fhp_json;
+
+typedef struct fhp_jsons {
+    const fhp_json *items;
+    size_t len;
+} fhp_jsons;
+
+/* Reads the JSON values of a text (copied into a, which may not be NULL). 0, or -1 when the text is not JSON: out
+   holds then the values read before the mistake, and err (when not NULL) what is wrong and where. */
+FHP_API int fhp_json_parse(const char *text, size_t len, fhp_arena *a, fhp_jsons *out, fhp_str *err);
+/* The value of the member of an object; of a name given twice the last one (as JsonElement.GetProperty). NULL when
+   there is none or when the value is no object. */
+FHP_API const fhp_json *fhp_json_get(const fhp_json *object, const char *name);
+/* The value as compact JSON (numbers as written). a may not be NULL. */
+FHP_API fhp_str fhp_json_write(const fhp_json *value, fhp_arena *a);
+
+/* A .NET decimal: (-1)^negative * (hi:mid:lo) / 10^scale, scale 0..28; the scale says how many decimals were
+   written ("1.50" has 2). */
+typedef struct fhp_decimal {
+    uint32_t lo, mid, hi;
+    uint8_t scale;
+    uint8_t negative;
+} fhp_decimal;
+#define FHP_DECIMAL_SIZE 32 /* the longest text of a decimal and its terminating 0 */
+
+/* A JSON number as a decimal (JsonElement.TryGetDecimal: 29 significant digits, rounded half to even): 1, or 0 when it
+   is no number or too large. */
+FHP_API int fhp_json_decimal(const fhp_json *number, fhp_decimal *out);
+/* The text of a decimal as decimal.ToString(CultureInfo.InvariantCulture) writes it ("1990.50", "-5", "0.001");
+   buf holds FHP_DECIMAL_SIZE bytes. The length. */
+FHP_API size_t fhp_decimal_format(const fhp_decimal *d, char *buf);
+/* The nearest double. */
+FHP_API double fhp_decimal_to_double(const fhp_decimal *d);
+
+/* ----- structured data (JSON-LD) -----
+   The schema.org items a page describes for search engines in <script type="application/ld+json"> blocks: products,
+   offers, breadcrumbs, articles, organizations, the same as z3l.FastHtmlParser's JsonLd().
+   - The items are those at the top of the blocks: an array and "@graph" are opened, so
+     {"@graph":[{"@type":"WebPage"},{"@type":"Product"}]} gives two items; an object with only "@context" is none.
+     The items inside them (the offers of a product) are read with fhp_item_items or found anywhere with
+     fhp_structured_find_all.
+   - The getters take the different ways sites write one thing: 1990, "1990" and "1 990,50" give the same decimal,
+     a value or an array of them, an item or a {"@id"} reference to it; "&amp;" in strings is decoded.
+   - A block that is not JSON is read again with the usual mistakes put right (raw line breaks and \' in strings,
+     trailing commas and semicolons, comments, CDATA, several objects in one block, a block escaped as HTML); what still
+     fails is in errors, with the items read before the mistake kept.
+   Everything is allocated in the arena given to fhp_jsonld (NULL: the document's) and does not need the document;
+   the getters take an arena for what they make (NULL: that same arena). */
+
+enum { FHP_SOURCE_JSONLD = 0, FHP_SOURCE_MICRODATA = 1, FHP_SOURCE_OPENGRAPH = 2 }; /* only JSON-LD is read yet */
+
+typedef struct fhp_structured_data fhp_structured_data;
+
+/* One item: a product, an offer, a breadcrumb list... in the form of JSON-LD. */
+typedef struct fhp_item {
+    const fhp_json *value;             /* the item: an object with "@type", maybe "@id", and its properties */
+    fhp_strs types;                    /* "@type" without the schema.org prefix: "https://schema.org/Product" gives
+                                          "Product"; empty when it has none */
+    fhp_str id;                        /* "@id" as written (trimmed); "" when there is none */
+    size_t position;                   /* the byte offset of the <script of its block (of an item inside another one:
+                                          that of the outer one) */
+    int source;                        /* FHP_SOURCE_* */
+    const fhp_structured_data *data;   /* where references and relative addresses are looked up */
+} fhp_item;
+
+typedef struct fhp_items {
+    const fhp_item *items;
+    size_t len;
+} fhp_items;
+
+/* A block that could not be read. */
+typedef struct fhp_structured_error {
+    size_t position; /* the byte offset of its <script */
+    int source;      /* FHP_SOURCE_* */
+    fhp_str message; /* what the JSON reader said */
+} fhp_structured_error;
+
+struct fhp_structured_data {
+    fhp_items items; /* the items at the top of the blocks, in the order of the page */
+    const fhp_structured_error *errors;
+    size_t error_count;
+    /* internal */
+    fhp_arena *arena;
+    const void *base;         /* the page URL, parsed */
+    const void *ids;          /* the items with an "@id", sorted */
+    size_t id_count;
+};
+
+/* The JSON-LD of a document (NULL: no items). NULL only when out of memory. */
+FHP_API const fhp_structured_data *fhp_jsonld(const fhp_doc *doc, fhp_arena *a);
+/* Every item of the type at the top or inside another one, in the order of the page. The type is compared without
+   the schema.org prefix and the case: "product" finds "https://schema.org/Product", not "ProductGroup". */
+FHP_API fhp_items fhp_structured_find_all(const fhp_structured_data *data, const char *type, fhp_arena *a);
+/* The first of them, or NULL. */
+FHP_API const fhp_item *fhp_structured_find(const fhp_structured_data *data, const char *type, fhp_arena *a);
+/* The item with the "@id" (as written) at the top or inside another one; a reference ({"@id":...} alone) is none.
+   NULL when there is none. */
+FHP_API const fhp_item *fhp_structured_find_by_id(const fhp_structured_data *data, const char *id, fhp_arena *a);
+
+/* Whether the item is of the type (compared as in fhp_structured_find_all; a NewsArticle is no Article). */
+FHP_API int fhp_item_is(const fhp_item *item, const char *type);
+/* Whether the item has the property, whatever its value. */
+FHP_API int fhp_item_has(const fhp_item *item, const char *property);
+/* The property as text: a string trimmed with its HTML entities decoded, a number as written, true or false, the
+   first one of an array, the "@value" of a value object. "" when it is missing, empty or an item. */
+FHP_API fhp_str fhp_item_string(const fhp_item *item, const char *property, fhp_arena *a);
+/* Every value of the property as text: one for a single value, those of an array. */
+FHP_API fhp_strs fhp_item_strings(const fhp_item *item, const char *property, fhp_arena *a);
+/* The property as a number: a JSON number, or a string such as "1990", "1 990,50" or "1,990.50" (spaces and the
+   thousands separator are dropped; the separator that comes last is the decimal one, "1,990" is a thousand). The first
+   one of an array. 1, or 0 when it is missing or no number. */
+FHP_API int fhp_item_decimal(const fhp_item *item, const char *property, fhp_decimal *out);
+/* The property as an address, absolute against the page URL when the document has one: a string, or the "url",
+   "contentUrl" or "@id" of an item (of the item a reference points to). The first one of an array; "" when missing. */
+FHP_API fhp_str fhp_item_url(const fhp_item *item, const char *property, fhp_arena *a);
+/* Every address of the property, such as all the images of a product. */
+FHP_API fhp_strs fhp_item_urls(const fhp_item *item, const char *property, fhp_arena *a);
+/* The items of the property: one for an object, those of an array; a reference ({"@id":"#offer"}) gives the item with
+   that id when the page has one. Strings and numbers are no items. */
+FHP_API fhp_items fhp_item_items(const fhp_item *item, const char *property, fhp_arena *a);
+/* The first of them, or NULL. */
+FHP_API const fhp_item *fhp_item_item(const fhp_item *item, const char *property, fhp_arena *a);
+
 #ifdef __cplusplus
 }
 #endif

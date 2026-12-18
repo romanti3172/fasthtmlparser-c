@@ -11,7 +11,7 @@ struct jvalue {
     jtype type;
     int b;
     double num;
-    char *str; /* J_STRING (UTF-8, zero-terminated; may contain \0: see len) */
+    char *str; /* J_STRING (UTF-8, zero-terminated; may contain \0: see len); J_NUMBER: as written */
     size_t len;
     jvalue **items; /* J_ARRAY: values; J_OBJECT: values, keys in keys */
     char **keys;

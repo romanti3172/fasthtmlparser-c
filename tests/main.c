@@ -831,6 +831,8 @@ int main(int argc, char **argv) {
     if (!only || strcmp(only, "markdown") == 0 || strcmp(only, "features") == 0) test_markdown_as_dotnet();
     if (!only || strcmp(only, "sanitize") == 0) test_sanitize();
     if (!only || strcmp(only, "sanitize") == 0 || strcmp(only, "features") == 0) test_sanitize_as_dotnet();
+    if (!only || strcmp(only, "jsonld") == 0) test_jsonld();
+    if (!only || strcmp(only, "jsonld") == 0 || strcmp(only, "features") == 0) test_jsonld_as_dotnet();
     fhp_thread_cleanup();
     if (failures) {
         printf("FAILED: %d problems\n", failures);

@@ -229,6 +229,12 @@ static jvalue *value(parser *p) {
         v = newv(J_NUMBER);
         v->num = strtod(p->s + p->p, &end);
         if (end == p->s + p->p) p->failed = 1;
+        v->len = (size_t)(end - (p->s + p->p)); /* the number as written */
+        v->str = (char *)malloc(v->len + 1);
+        if (v->str) {
+            memcpy(v->str, p->s + p->p, v->len);
+            v->str[v->len] = 0;
+        }
         p->p = (size_t)(end - p->s);
         return v;
     }

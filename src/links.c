@@ -4,6 +4,8 @@
  * handled as byte strings, so percent-escapes of non-ASCII text work as in Go. */
 #include "internal.h"
 
+#include <stdio.h>
+
 struct fhp_url {
     fhp_str scheme;
     fhp_str opaque;
@@ -52,7 +54,7 @@ static int should_escape(unsigned char c, enum mode mode) {
     default:
         break;
     }
-    return !(mode == M_FRAGMENT && (c == '!' || c == '(' || c == ')' || c == '*'));
+    return !(mode == M_FRAGMENT && (c == '!' || c == '(' || c == ')' || c == '*' || c == '#' || c == '\\'));
 }
 
 static unsigned char unhex(unsigned char c) {
@@ -120,11 +122,14 @@ static fhp_str escape(fhp_arena *a, fhp_str s, enum mode mode) {
 
 static int valid_encoded(fhp_str s, enum mode mode) {
     size_t i;
+    /* System.Uri writes a path as it was written where net/url escapes it anew: a space, a quote, a control character
+       or non-ASCII text in it do not make "(", "%2F" and the like of the source change ("/a b/c(d)" stays as it is,
+       a raw line break stays raw) */
+    if (mode == M_PATH) return 1;
     for (i = 0; i < s.len; i++) {
         unsigned char c = (unsigned char)s.ptr[i];
-        /* System.Uri keeps a path as written where net/url escapes it anew: spaces, control characters and non-ASCII
-           text in it do not make "(", "%2F" and the like of the source change ("/a b/c(d)" stays as it is) */
-        if (mode == M_PATH && (c <= ' ' || c >= 0x7f)) continue;
+        /* the same for a fragment: spaces, control characters and non-ASCII text stay as written */
+        if (mode == M_FRAGMENT && (c <= ' ' || c >= 0x7f)) continue;
         switch (c) {
         case '!': case '$': case '&': case '\'': case '(': case ')': case '*': case '+': case ',': case ';':
         case '=': case ':': case '@': case '[': case ']': case '%':
@@ -428,51 +433,145 @@ static void split_host_port(fhp_str host_port, fhp_str *host, fhp_str *port) {
     if (host->len >= 2 && host->ptr[0] == '[' && host->ptr[host->len - 1] == ']') *host = fhp_s(host->ptr + 1, host->len - 2);
 }
 
+/* A host System.Uri reads as an IPv4 address ("1" is 0.0.0.1, "127.1" 127.0.0.1, "0x7f.1" and "0177.1" too):
+   1 to 4 parts, decimal, octal (a leading 0) or hex (0x), the last one filling the bytes left. Writes the address
+   into out (16 bytes) and gives its length, or 0. */
+static size_t ipv4(fhp_str host, char *out) {
+    uint64_t parts[4];
+    size_t n = 0, i = 0, len;
+    uint32_t value;
+    if (host.len == 0) return 0;
+    while (i <= host.len) {
+        size_t start = i;
+        uint64_t v = 0;
+        int base = 10, digits = 0;
+        if (n == 4) return 0;
+        if (i + 1 < host.len && host.ptr[i] == '0' && (host.ptr[i + 1] == 'x' || host.ptr[i + 1] == 'X')) {
+            base = 16;
+            i += 2;
+            start = i;
+        } else if (i < host.len && host.ptr[i] == '0') {
+            base = 8;
+        }
+        for (; i < host.len && host.ptr[i] != '.'; i++) {
+            unsigned char c = (unsigned char)host.ptr[i];
+            int d;
+            if (fhp_is_digit(c))
+                d = c - '0';
+            else if (base == 16 && fhp_is_hex(c))
+                d = (c | 0x20) - 'a' + 10;
+            else
+                return 0;
+            if (d >= base) return 0;
+            v = v * (uint64_t)base + (uint64_t)d;
+            if (v > 0xFFFFFFFFull) return 0;
+            digits++;
+        }
+        if (i == start || (base == 16 && !digits)) return 0; /* an empty part, "0x" */
+        parts[n++] = v;
+        if (i == host.len) break;
+        i++; /* '.' */
+        if (i == host.len) return 0; /* "1." is a name */
+    }
+    for (i = 0; i + 1 < n; i++)
+        if (parts[i] > 255) return 0;
+    if (parts[n - 1] > (n == 1 ? 0xFFFFFFFFull : (1ull << (8 * (5 - n))) - 1)) return 0;
+    value = 0;
+    for (i = 0; i + 1 < n; i++) value |= (uint32_t)parts[i] << (24 - 8 * i);
+    value |= (uint32_t)parts[n - 1];
+    len = (size_t)sprintf(out, "%u.%u.%u.%u", (unsigned)(value >> 24), (unsigned)(value >> 16 & 255),
+                          (unsigned)(value >> 8 & 255), (unsigned)(value & 255));
+    return len;
+}
+
+/* U+FFFD and the noncharacters: System.Uri writes them escaped. */
+FHP_INLINE int kept_escaped(uint32_t cp) { return cp == 0xFFFD || (cp >= 0xFDD0 && cp <= 0xFDEF) || (cp & 0xFFFE) == 0xFFFE; }
+
+/* Raw text: U+FFFD and the noncharacters escaped. */
+static void add_raw(fhp_buf *out, const char *s, size_t len) {
+    size_t i = 0, run = 0;
+    while (i < len) {
+        size_t size;
+        uint32_t cp;
+        if ((unsigned char)s[i] < 0xEF) {
+            i++;
+            continue;
+        }
+        cp = fhp_utf8_decode(s + i, len - i, &size);
+        if (kept_escaped(cp) && fhp_utf8_valid_prefix(s + i, size) == size) {
+            size_t k;
+            fhp_buf_add(out, s + run, i - run);
+            for (k = 0; k < size; k++) {
+                unsigned char c = (unsigned char)s[i + k];
+                char e[3];
+                e[0] = '%';
+                e[1] = upper_hex[c >> 4];
+                e[2] = upper_hex[c & 15];
+                fhp_buf_add(out, e, 3);
+            }
+            run = i + size;
+        }
+        i += size;
+    }
+    fhp_buf_add(out, s + run, len - run);
+}
+
 /* Decodes %XX escapes except those of reserved and control characters; escaped bytes of non-ASCII text are decoded
-   when they form valid UTF-8. */
+   when they form valid UTF-8 (but for U+FFFD and the noncharacters, kept as written). */
 static void unescape_for_display(fhp_arena *a, fhp_str s, fhp_buf *out) {
-    size_t i = 0;
+    size_t i = 0, run = 0;
 #define ESCAPED(j) ((j) + 2 < s.len && s.ptr[j] == '%' && fhp_is_hex((unsigned char)s.ptr[(j) + 1]) && \
                     fhp_is_hex((unsigned char)s.ptr[(j) + 2]))
 #define VALUE(j) ((unsigned char)(unhex((unsigned char)s.ptr[(j) + 1]) << 4 | unhex((unsigned char)s.ptr[(j) + 2])))
     if (first_index(s, '%') < 0) {
-        fhp_buf_adds(out, s);
+        add_raw(out, s.ptr, s.len);
         return;
     }
     while (i < s.len) {
         unsigned char c;
         if (!ESCAPED(i)) {
-            fhp_buf_addc(out, s.ptr[i]);
             i++;
             continue;
         }
+        add_raw(out, s.ptr + run, i - run);
         c = VALUE(i);
         if (c < 0x80) {
-            if (c < 0x20 || c == 0x7f || strchr("%/?#[]@:!$&'()*+,;=", c))
+            if (c < 0x20 || c == 0x7f || strchr("%/?#[]@:!$&'()*+,;=\\", c))
                 fhp_buf_add(out, s.ptr + i, 3);
             else
                 fhp_buf_addc(out, (char)c);
             i += 3;
-            continue;
-        }
-        {
+        } else {
             /* a run of escaped bytes >= 0x80: decoded together when it is valid UTF-8 */
             size_t j = i;
-            fhp_buf run;
-            fhp_buf_init(&run, a, 16);
+            fhp_buf bytes;
+            fhp_buf_init(&bytes, a, 16);
             while (ESCAPED(j)) {
                 unsigned char v = VALUE(j);
                 if (v < 0x80) break;
-                fhp_buf_addc(&run, (char)v);
+                fhp_buf_addc(&bytes, (char)v);
                 j += 3;
             }
-            if (fhp_utf8_valid_prefix(run.p, run.len) == run.len)
-                fhp_buf_add(out, run.p, run.len);
-            else
+            if (fhp_utf8_valid_prefix(bytes.p, bytes.len) == bytes.len) {
+                size_t k = 0, from = i;
+                while (k < bytes.len) {
+                    size_t size;
+                    uint32_t cp = fhp_utf8_decode(bytes.p + k, bytes.len - k, &size);
+                    if (kept_escaped(cp))
+                        fhp_buf_add(out, s.ptr + from, size * 3);
+                    else
+                        fhp_buf_add(out, bytes.p + k, size);
+                    k += size;
+                    from += size * 3;
+                }
+            } else {
                 fhp_buf_add(out, s.ptr + i, j - i);
+            }
             i = j;
         }
+        run = i;
     }
+    add_raw(out, s.ptr + run, s.len - run);
 #undef ESCAPED
 #undef VALUE
 }
@@ -498,7 +597,16 @@ static fhp_str display_string(fhp_arena *out, fhp_arena *tmp, const fhp_url *u) 
                 fhp_buf_addc(&b, '@');
             }
             split_host_port(u->host, &host, &port);
-            fhp_buf_adds(&b, fhp_to_lower(tmp, host));
+            if (u->host.ptr[0] == '[') fhp_buf_addc(&b, '['); /* IPv6 */
+            {
+                char address[16];
+                size_t n = u->host.ptr[0] == '[' ? 0 : ipv4(host, address);
+                if (n)
+                    fhp_buf_add(&b, address, n);
+                else
+                    fhp_buf_adds(&b, fhp_to_lower(tmp, host));
+            }
+            if (u->host.ptr[0] == '[') fhp_buf_addc(&b, ']');
             if (port.len && !fhp_str_eq(port, fhp_cs(default_port(scheme)))) {
                 fhp_buf_addc(&b, ':');
                 fhp_buf_adds(&b, port);
@@ -541,18 +649,133 @@ fhp_str fhp_correct_link(fhp_arena *out, fhp_str raw, fhp_str page_url, const fh
     return fhp_resolve_link(out, link, base);
 }
 
+/* Whether System.Uri takes the authority of a "//host/path" link: a host of letters, digits, '-', '_', '.' and
+   non-ASCII text without an empty label ("a..b", ".a"), or an IPv6 address in brackets; any other one makes the link
+   stay as written. */
+static int valid_authority(fhp_str authority) {
+    ptrdiff_t at = last_index(authority, '@');
+    fhp_str host = at < 0 ? authority : tail(authority, (size_t)at + 1);
+    size_t i, end;
+    if (host.len && host.ptr[0] == '[') { /* an IPv6 address: hex digits, ':' (one at least) and '.' */
+        int colon = 0;
+        for (i = 1; i < host.len && host.ptr[i] != ']'; i++) {
+            unsigned char c = (unsigned char)host.ptr[i];
+            if (c == ':')
+                colon = 1;
+            else if (!fhp_is_hex(c) && c != '.')
+                return 0;
+        }
+        return colon;
+    }
+    end = host.len;
+    for (i = 0; i < host.len; i++) {
+        if (host.ptr[i] == ':') {
+            end = i;
+            break;
+        }
+    }
+    if (end == 0 || host.ptr[0] == '.') return 0;
+    for (i = 0; i < end; i++) {
+        unsigned char c = (unsigned char)host.ptr[i];
+        if (c == '.' && i + 1 < end && host.ptr[i + 1] == '.') return 0;
+        if (!(c >= 0x80 || is_alnum(c) || c == '-' || c == '_' || c == '.' || c == '%')) return 0;
+    }
+    return 1;
+}
+
+/* The relative link as System.Uri reads it, written so that the net/url rules below give its result: a '%' that starts
+   no escape is "%25", backslashes in the path are slashes and "%2E" a dot (so "a\\..\\b" and ".%2E/x" are dot
+   segments), "https:x" with the scheme of the page is "x", "x:" and ":x" are paths. *as_is: the link stays as written
+   ("//" or "///x": no host). */
+static fhp_str prepare_relative(fhp_arena *a, fhp_str t, const fhp_url *base, int *as_is) {
+    fhp_buf b;
+    size_t i, path_end, start = 0, scheme_end = 0, authority_end = 0;
+    int dot_prefix = 0, path_prefix = 0;
+    *as_is = 0;
+    if (t.len >= 2 && t.ptr[0] == '/' && t.ptr[1] == '/' &&
+        (t.len == 2 || t.ptr[2] == '/' || t.ptr[2] == '?' || t.ptr[2] == '#')) {
+        *as_is = 1;
+        return t;
+    }
+    /* a scheme: a letter, then letters, digits, '+', '-', '.', then ':' */
+    if (t.len && fhp_is_alpha_ascii((unsigned char)t.ptr[0])) {
+        for (i = 1; i < t.len; i++) {
+            unsigned char c = (unsigned char)t.ptr[i];
+            if (c == ':') {
+                scheme_end = i;
+                break;
+            }
+            if (!(fhp_is_alpha_ascii(c) || fhp_is_digit(c) || c == '+' || c == '-' || c == '.')) break;
+        }
+    }
+    if (t.len && t.ptr[0] == ':') {
+        path_prefix = 1; /* ":x" is a path */
+    } else if (scheme_end) {
+        fhp_str rest = fhp_s(t.ptr + scheme_end + 1, t.len - scheme_end - 1);
+        if (base->scheme.len == scheme_end && fhp_eq_ignore_ascii_case(t.ptr, base->scheme.ptr, scheme_end)) {
+            /* "https:x" on an https page: "x"; "https:" the page; "https://x" and "https:\\x" are absolute */
+            if (rest.len >= 2 && (rest.ptr[0] == '/' || rest.ptr[0] == '\\') && (rest.ptr[1] == '/' || rest.ptr[1] == '\\'))
+                return t;
+            start = scheme_end + 1;
+            if (rest.len && (rest.ptr[0] == '?' || rest.ptr[0] == '#')) path_prefix = 1;
+        } else if (rest.len == 0 && scheme_end == 1) {
+            path_prefix = 1; /* "x:" (one letter: a drive for System.Uri) is a path */
+        }
+    }
+    for (path_end = start; path_end < t.len && t.ptr[path_end] != '?' && t.ptr[path_end] != '#'; path_end++) {
+    }
+    /* "\/x" is "//x"; the host of "//host/x" is left as written */
+    if (path_end - start >= 2 && (t.ptr[start] == '/' || t.ptr[start] == '\\') && t.ptr[start + 1] == '/') {
+        for (authority_end = start + 2; authority_end < path_end && t.ptr[authority_end] != '/'; authority_end++) {
+        }
+        if (!valid_authority(fhp_s(t.ptr + start + 2, authority_end - start - 2))) {
+            *as_is = 1;
+            return t;
+        }
+    } else if (path_end - start >= 2 && t.ptr[start] == '/' && t.ptr[start + 1] == '\\') {
+        dot_prefix = 1; /* "/\\x": a path that starts with "//", not a host */
+    } else if (path_end - start >= 2 && t.ptr[start] == '\\' && t.ptr[start + 1] == '\\') {
+        dot_prefix = 1; /* (System.Uri on Windows reads "\\\\host\\share" as a file share) */
+    }
+    fhp_buf_init(&b, a, t.len + 16);
+    if (path_prefix) fhp_buf_add(&b, "./", 2);
+    if (dot_prefix) fhp_buf_add(&b, "/.", 2);
+    for (i = start; i < t.len; i++) {
+        char c = t.ptr[i];
+        if (i < authority_end) {
+            fhp_buf_addc(&b, i < start + 2 ? '/' : c);
+        } else if (c == '%') {
+            if (i + 2 >= t.len || !fhp_is_hex((unsigned char)t.ptr[i + 1]) || !fhp_is_hex((unsigned char)t.ptr[i + 2])) {
+                fhp_buf_add(&b, "%25", 3);
+            } else if (i < path_end && t.ptr[i + 1] == '2' && (t.ptr[i + 2] == 'E' || t.ptr[i + 2] == 'e')) {
+                fhp_buf_addc(&b, '.');
+                i += 2;
+            } else {
+                fhp_buf_addc(&b, '%');
+            }
+        } else if (c == '\\' && i < path_end) {
+            fhp_buf_addc(&b, '/');
+        } else {
+            fhp_buf_addc(&b, c);
+        }
+    }
+    return fhp_buf_str(&b);
+}
+
 /* A decoded link made absolute against the page (base not NULL): a link with its own scheme, or one that is no URL,
    is returned as it is. */
 fhp_str fhp_resolve_link(fhp_arena *out, fhp_str link, const fhp_url *base) {
-    fhp_str result;
+    fhp_str result, prepared;
     fhp_url r, u;
     fhp_arena *tmp;
     fhp_mark m;
+    int as_is;
     tmp = fhp_scratch();
     m = fhp_arena_mark(tmp);
+    prepared = prepare_relative(tmp, fhp_trim(link), base, &as_is);
     /* a link with its own scheme ("https://...", "mailto:...", "file:...") is absolute: "/path" and "//host/path"
        are relative */
-    if (parse_url(tmp, fhp_trim(link), &r) != 0 || r.scheme.len) {
+    if (as_is || parse_url(tmp, prepared, &r) != 0 || r.scheme.len) {
         fhp_arena_release(tmp, m);
         return link;
     }

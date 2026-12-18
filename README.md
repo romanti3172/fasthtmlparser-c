@@ -8,7 +8,7 @@ becomes a flat list of tags that hold only positions in the source. Text, attrib
 ask for them, and a value that needs no decoding is a slice of the page.
 
 The whole API is ported: the parser, attributes, HTML5 entities, visible text and text with line breaks, `find` /
-`find_all`, navigation, links, forms, Markdown, Sanitize, XPath 1.0, CSS selectors and the one-call shortcuts. Plain C99, no
+`find_all`, navigation, links, forms, Markdown, Sanitize, JSON-LD, XPath 1.0, CSS selectors and the one-call shortcuts. Plain C99, no
 dependencies, one header; memory comes from arenas (no allocation per tag or per value), and the API is made for FFI:
 tags are integer indexes, strings are pointer + length, nothing has to be freed one by one. There are also ports to
 [Go](https://github.com/romanti3172/fasthtmlparser), [Rust](https://github.com/romanti3172/fasthtmlparser-rs),
@@ -237,6 +237,61 @@ from its defaults (`fhp_sanitize_defaults`) on its first change, and `fhp_saniti
 The pass over a parsed page with its URL (MSVC, Ryzen 7 3800X): quotes 11 KB 60 µs, laptops 38 KB 115 µs, books 51 KB
 175 µs, books x10 510 KB 1.7 ms (the .NET version: 67, 160 and 276 µs for the first three).
 
+## Structured data (JSON-LD)
+
+`fhp_jsonld` reads the `<script type="application/ld+json">` blocks of a page: the products, offers, breadcrumbs,
+articles and organizations it describes for search engines, with the same items and values as the .NET `JsonLd()`.
+
+```c
+fhp_doc *doc = fhp_parse_url(html, len, "https://shop.example.com/p/1");
+const fhp_structured_data *data = fhp_jsonld(doc, a);    /* all in a: it does not need doc any more */
+
+const fhp_item *product = fhp_structured_find(data, "Product", NULL); /* at the top, in "@graph" or in an item */
+if (product) {
+    const fhp_item *offer = fhp_item_item(product, "offers", NULL);
+    fhp_str name = fhp_item_string(product, "name", NULL);
+    fhp_str currency = fhp_item_string(offer, "priceCurrency", NULL);
+    fhp_str image = fhp_item_url(product, "image", NULL); /* absolute, from a string or an ImageObject */
+    fhp_decimal price;
+    char text[FHP_DECIMAL_SIZE];
+    if (fhp_item_decimal(offer, "price", &price)) {      /* 1990, "1990" and "1 990,00" alike */
+        fhp_decimal_format(&price, text);                 /* "1990.00": the decimals as written */
+        printf("%.*s: %s %.*s\n", (int)name.len, name.ptr, text, (int)currency.len, currency.ptr);
+    }
+}
+```
+
+- `data->items` are the items at the top of the blocks, in the order of the page: arrays and `"@graph"` are opened,
+  an object with only `"@context"` is none. `fhp_structured_find` / `fhp_structured_find_all` find a type at any depth
+  (without the schema.org prefix and the case: `"product"` finds `"https://schema.org/Product"`, not
+  `"ProductGroup"`), `fhp_structured_find_by_id` an `"@id"`.
+- An item (`fhp_item`) has its `value` (the JSON object, in the form of JSON-LD), `types` (`"@type"` without the
+  schema.org prefixes), `id`, the `position` of its `<script` and the getters, which take the different ways sites
+  write one thing: `fhp_item_string` / `fhp_item_strings` (a string trimmed with `&amp;` and the like decoded, a number
+  as written, the first of an array, the `"@value"` of a value object), `fhp_item_decimal` (a JSON number or a string
+  such as `"1 990,50"` or `"1,990.50"`), `fhp_item_url` / `fhp_item_urls` (absolute against the page URL; the `url`,
+  `contentUrl` or `@id` of an item), `fhp_item_item` / `fhp_item_items` (a `{"@id"}` reference gives the item with
+  that id). `fhp_item_is` and `fhp_item_has` test the type and a property.
+- A block that is not JSON is read again with the usual mistakes put right: raw line breaks and tabs, `\'` and other
+  bad escapes in strings, trailing commas and semicolons, comments, `<!-- -->` and CDATA, several objects in one
+  block (`{...}{...}`, `{...},{...}`), a block escaped as HTML (`{&quot;@type&quot;:...}`). What still fails is in
+  `data->errors` (the position of its `<script` and the reader's message), with the values read before the mistake
+  kept. Hostile blocks (100,000 `[`, a million-char string, 50,000 `{`) are rejected in milliseconds.
+- `fhp_jsonld(NULL, a)` gives empty data. The getters allocate in the arena they are given (`NULL`: the one of the
+  data); `""`, `NULL` or 0 stand for the .NET null.
+
+The JSON reader is public too: `fhp_json_parse` accepts and rejects what `System.Text.Json` does with the options of
+`JsonLd()` (comments skipped, trailing commas, values one after another, nesting up to 64; no NaN, Infinity or single
+quotes) and keeps the text of numbers, the order of the members and a name given twice (`fhp_json_get` gives the
+last one, as `JsonElement` does). `fhp_json_write` writes a value back; `fhp_json_decimal` reads a number as a .NET
+`decimal` (`fhp_decimal`: 96 bits and a scale, no floating point), and `fhp_decimal_format` writes it as
+`decimal.ToString()` does.
+
+`fhp_jsonld` on a parsed page (MSVC; in brackets the .NET 10 `JsonLd()` on the same machine and pages): BBC 375 KB
+5 µs (25), Nike product page 797 KB 45 µs (390), New York Times 923 KB 10 µs (92), Wikipedia 1.0 MB 11 µs (42),
+The Guardian 1.1 MB 4 µs (6); about 1 µs on pages without JSON-LD (books, quotes, laptops). With the parsing of the
+page: 291, 535, 316, 1917 and 802 µs (.NET: 359, 931, 414, 1813 and 313).
+
 ## Conventions
 
 - A tag (`fhp_node`) is its index in document order; `FHP_NONE` (-1) is "no tag". Search functions take the tag to
@@ -297,6 +352,13 @@ LF and with a lone CR.
   style and option tests, the hostile markup of `ArticleAndSanitizerHardeningTests` (100,000 nested elements, each
   page sanitized in milliseconds and stable), 3000 pages of random broken markup (only allowed tags and attributes in
   the result, and a second pass changes nothing; `FHP_FUZZ_CASES` for more) and fixture pages that keep their text.
+- `jsonld`: on the same 613 pages (47 with JSON-LD), every field the conformance tool writes: the items with their
+  types, id, position and value (compared as JSON, numbers as written, members in order), what each of the six
+  getters gives for every property, the positions of the errors, `fhp_structured_find_all` of every type and
+  `fhp_structured_find_by_id` of every id on the page. Also the cases of the .NET `JsonLdTests` (hostile blocks
+  within a time limit), the JSON reader on what `System.Text.Json` accepts and rejects, and decimals and addresses as
+  .NET gives them. Checked besides against the .NET library on 5,500 pages of random, often broken blocks and on
+  28,000 numbers (none differ).
 - `mangled`: the pages cut, spliced and sprinkled with markup and multi-byte text; every function on every tag and a
   set of queries must run cleanly (`FASTHTML_FUZZ_ROUNDS=50` for a longer run; it passes under AddressSanitizer).
 
@@ -307,7 +369,12 @@ Intended differences, as in the Go and Rust ports: `fhp_text_line_breaks` joins 
 missing value is `""` (or `FHP_NONE` for a tag) where the .NET version returns null. Links resolved against the page
 are written as .NET's `System.Uri` writes them (host in lower case, no default port, readable escapes); absolute links
 are returned as written. Like `System.Uri`, a relative link may have control characters or a `:` after what is no
-scheme (`java script:x` is a path of the site), and a path is kept as written (`/a b/c(d)`, `a%2Fb c`).
+scheme (`java script:x` is a path of the site), and a path is kept as written (`/a b/c(d)`, `a%2Fb c`). Also as
+`System.Uri`: backslashes in a path are slashes (`a\..\b`), a `%` that starts no escape is `%25`, `%2E` is a dot in
+dot segments, `https:x` on an https page is `x`, a numeric host is an IPv4 address (`//127.1/` gives `127.0.0.1`), a
+host with characters such as `+`, `!`, `=` or an empty label leaves the link as written, and U+FFFD and the
+noncharacters are written escaped. Not followed: what `System.Uri` does with Windows file paths in links (`C:\x`,
+`\\host\share`, `x|y` give `file:` URLs on Windows), and the case it keeps in some non-ASCII hosts.
 
 ## Benchmarks
 
@@ -362,13 +429,15 @@ one a scraper sees: the same records out of the same pages.
 - `src/document.c`: documents, reading tags, navigation, queries; `src/links.c`: href / src, mailto:, tel:
 - `src/forms.c`: `fhp_attributes` and the forms
 - `src/markdown.c`: HTML to Markdown (port of `MarkdownConverter`)
+- `src/json.c`: the JSON reader and writer, .NET decimals; `src/jsonld.c`: JSON-LD (port of `JsonLdReader`,
+  `StructuredItem`, `StructuredData`)
 - `src/css.c`: CSS selectors; `src/xpath.c`: XPath 1.0; `src/shortcuts.c`: the one-call shortcuts
 - `src/util.c`: arenas, byte search (SSE2), UTF-8 and Unicode helpers
 - `src/tables_gen.c`, `src/unicode_gen.c`: generated by `python tools/gen.py ../fasthtmlparser-rs` from the tables of
   the Rust port (tag names, attribute names, entities) and Python's `unicodedata` (case mappings, letters, whitespace,
   punctuation)
 - `tests/`: the conformance tests (with a small JSON reader and SHA-256 of their own); `tests/forms.c`: attributes
-  and forms; `tests/markdown.c`: Markdown (`tests/markdown_cases.h` is written by `tools/markdown_cases.py` from the
+  and forms; `tests/jsonld.c`: JSON-LD; `tests/markdown.c`: Markdown (`tests/markdown_cases.h` is written by `tools/markdown_cases.py` from the
   .NET `MarkdownTests.cs`)
 - `tools/conformance`: the .NET tool that writes the expected data of `testdata` (a copy of the canonical one in
   z3l.FastHtmlParser; how to run it is in its README)

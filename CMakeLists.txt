@@ -14,6 +14,8 @@ set(FHP_SOURCES
   src/decode.c
   src/forms.c
   src/document.c
+  src/json.c
+  src/jsonld.c
   src/links.c
   src/markdown.c
   src/parse.c
@@ -56,7 +58,7 @@ endif()
 
 if(FHP_BUILD_TESTS)
   enable_testing()
-  add_executable(fhp_tests tests/main.c tests/forms.c tests/json.c tests/markdown.c tests/sanitize.c tests/sha256.c)
+  add_executable(fhp_tests tests/main.c tests/forms.c tests/json.c tests/jsonld.c tests/markdown.c tests/sanitize.c tests/sha256.c)
   set_target_properties(fhp_tests PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
   target_link_libraries(fhp_tests PRIVATE fasthtmlparser)
   target_include_directories(fhp_tests PRIVATE src)

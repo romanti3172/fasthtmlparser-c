@@ -549,6 +549,19 @@ uint32_t fhp_lower_simple(uint32_t c) {
     return to[size] == 0 ? l : c;
 }
 
+/* The single-char upper case of c as .NET's OrdinalIgnoreCase uses it: c itself when the upper case is more than one
+   char or an ASCII one ("ı" and "ſ" stay; "K" (Kelvin) is upper case already). */
+uint32_t fhp_upper_simple(uint32_t c) {
+    const char *to;
+    size_t size;
+    uint32_t u;
+    if (c < 0x80) return fhp_upper_ascii((unsigned char)c);
+    to = case_lookup(fhp_upper_map, fhp_upper_count, c);
+    if (!to) return c;
+    u = fhp_utf8_decode(to, strlen(to), &size);
+    return to[size] == 0 && u >= 0x80 ? u : c;
+}
+
 int fhp_equal_fold(fhp_str a, fhp_str b) {
     size_t i = 0, j = 0;
     int ascii = 1;
