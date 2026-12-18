@@ -8,9 +8,9 @@ becomes a flat list of tags that hold only positions in the source. Text, attrib
 ask for them, and a value that needs no decoding is a slice of the page.
 
 The whole API is ported: the parser, attributes, HTML5 entities, visible text and text with line breaks, `find` /
-`find_all`, navigation, links, forms, XPath 1.0, CSS selectors and the one-call shortcuts. Plain C99, no dependencies,
-one header; memory comes from arenas (no allocation per tag or per value), and the API is made for FFI: tags are integer
-indexes, strings are pointer + length, nothing has to be freed one by one. There are also ports to
+`find_all`, navigation, links, forms, Markdown, XPath 1.0, CSS selectors and the one-call shortcuts. Plain C99, no
+dependencies, one header; memory comes from arenas (no allocation per tag or per value), and the API is made for FFI:
+tags are integer indexes, strings are pointer + length, nothing has to be freed one by one. There are also ports to
 [Go](https://github.com/romanti3172/fasthtmlparser), [Rust](https://github.com/romanti3172/fasthtmlparser-rs),
 [Java](https://github.com/romanti3172/fasthtmlparser-java),
 [JavaScript / TypeScript](https://github.com/romanti3172/fasthtmlparser-js),
@@ -143,6 +143,48 @@ breaks, `url` and `email` also trim; line breaks are sent as CR LF; submit butto
 button as `name.x=0` and `name.y=0`; file inputs are left out. `fhp_fields_encode` writes the body as .NET
 `FormUrlEncodedContent` does, in the order of the fields.
 
+## Markdown
+
+`fhp_markdown` gives a page, or any part of it, as Markdown (CommonMark with the GitHub tables, strikethrough and task
+lists): for a language model, a search index, a note to keep. The text is byte for byte the one of the .NET
+`Markdown()`.
+
+```c
+fhp_doc *doc = fhp_parse_url(html, len, "https://example.com/blog/post");
+
+fhp_str page = fhp_markdown(doc, FHP_NONE, 0, a);                                   /* the whole page */
+fhp_str article = fhp_markdown(doc, fhp_select_first(doc, FHP_NONE, "article"), 0, a); /* one part of it */
+fhp_str specs = fhp_markdown(doc, fhp_select_first(doc, FHP_NONE, "table.specs"), 0, a);
+/* "| Name | Value |\n| --- | --- |\n| ..." */
+
+/* only the text and its structure: less to read for a language model */
+fhp_str text = fhp_markdown(doc, FHP_NONE, FHP_MARKDOWN_NO_LINKS | FHP_MARKDOWN_NO_IMAGES, a);
+
+fhp_html_to_markdown("<h2>Title</h2><p>Some <b>bold</b> text</p>", 42, 0, a); /* "## Title\n\nSome **bold** text" */
+```
+
+- Headings, paragraphs, line breaks, emphasis, strikethrough, quotes, rules, nested lists (numbered from their `start`,
+  task lists with checkboxes), definition lists, code spans, code blocks with their language (`class="language-..."`),
+  links and images with their titles.
+- A table of data becomes a GitHub table: `colspan` and `rowspan` keep the columns in place, and a table without a
+  heading row gets an empty one. A table that only lays out a page (a table inside it, a single column,
+  `role="presentation"`) is written as the blocks in its cells.
+- Only what a browser shows: `head`, `script`, `style`, `noscript`, `template`, comments, `svg` and form controls are
+  left out. A tag gives itself with its content (`## Title` for an `h2`); a `title` asked for gives its text.
+- Links and images are absolute when the document has a page URL, the same addresses as `fhp_href` / `fhp_src` give.
+  An image that a script loads on scroll is taken from `data-src` (`data-lazy-src`, `data-original`); a link without
+  an address, with `#` or with a script is written as its text. `fhp_html_to_markdown` has no page URL: links stay as
+  written.
+- Text gets a backslash only where Markdown would read it as its own: `snake_case`, `2 * 3`, `[1]` and `AT&T` stay as
+  they are; `*text*`, or a line that starts with `#`, `-` or `1.`, is escaped. Emphasis that Markdown would not take
+  for emphasis (`**Note:**text`) gets an empty comment next to it, two lists in a row get different markers, a link
+  around several blocks becomes a link in each of them.
+- One pass over the parsed tags, no allocation per tag, linear time on any markup (deep nesting, huge `colspan`, stray
+  end tags). Lines end with LF; the result has no line break at its start or end and lives in the arena you pass.
+
+Options are bits: `FHP_MARKDOWN_NO_LINKS` (.NET `MarkdownOptions.Links = false`: a link is written as its text) and
+`FHP_MARKDOWN_NO_IMAGES` (`Images = false`: images are left out); 0 keeps both.
+
 ## Conventions
 
 - A tag (`fhp_node`) is its index in document order; `FHP_NONE` (-1) is "no tag". Search functions take the tag to
@@ -190,6 +232,12 @@ LF and with a lone CR.
   a submitter and with each control as the submitter) and the form of every tag, on the 121 pages and on 492 pages
   made from the .NET feature tests (`testdata/features`, written by the current .NET version): 13,310 tags with
   attributes, 204 forms, 873 tags with a form. `forms` has the cases of the .NET `FormTests`.
+- `markdown`: on the same 613 pages, the Markdown of the page with the page URL (with links and images, without both,
+  without images), of the source without a URL (`fhp_html_to_markdown`) and of up to six blocks of each page (647, with
+  and without links and images) must be byte-identical to the .NET ones. Also the 121 cases of the .NET
+  `MarkdownTests`, its API, link and option tests, the hostile markup of `MarkdownHardeningTests` (26 pages of 100,000
+  nested quotes, lists, bold, tables of 1000 columns and 65,534 rows, ...; each converted twice in milliseconds), pages
+  cut anywhere, 4000 pages of random markup, and the Markdown of the 14 fixture pages as the .NET tests save it.
 - `mangled`: the pages cut, spliced and sprinkled with markup and multi-byte text; every function on every tag and a
   set of queries must run cleanly (`FASTHTML_FUZZ_ROUNDS=50` for a longer run; it passes under AddressSanitizer).
 
@@ -199,7 +247,8 @@ where the .NET result depends on the order of an unstable sort (`snip039 //div/n
 Intended differences, as in the Go and Rust ports: `fhp_text_line_breaks` joins lines with `"\n"` on every OS, and a
 missing value is `""` (or `FHP_NONE` for a tag) where the .NET version returns null. Links resolved against the page
 are written as .NET's `System.Uri` writes them (host in lower case, no default port, readable escapes); absolute links
-are returned as written.
+are returned as written. Like `System.Uri`, a relative link may have control characters or a `:` after what is no
+scheme (`java script:x` is a path of the site), and a path is kept as written (`/a b/c(d)`, `a%2Fb c`).
 
 ## Benchmarks
 
@@ -253,12 +302,15 @@ one a scraper sees: the same records out of the same pages.
   breaks
 - `src/document.c`: documents, reading tags, navigation, queries; `src/links.c`: href / src, mailto:, tel:
 - `src/forms.c`: `fhp_attributes` and the forms
+- `src/markdown.c`: HTML to Markdown (port of `MarkdownConverter`)
 - `src/css.c`: CSS selectors; `src/xpath.c`: XPath 1.0; `src/shortcuts.c`: the one-call shortcuts
 - `src/util.c`: arenas, byte search (SSE2), UTF-8 and Unicode helpers
 - `src/tables_gen.c`, `src/unicode_gen.c`: generated by `python tools/gen.py ../fasthtmlparser-rs` from the tables of
-  the Rust port (tag names, attribute names, entities) and Python's `unicodedata` (case mappings, letters, whitespace)
+  the Rust port (tag names, attribute names, entities) and Python's `unicodedata` (case mappings, letters, whitespace,
+  punctuation)
 - `tests/`: the conformance tests (with a small JSON reader and SHA-256 of their own); `tests/forms.c`: attributes
-  and forms
+  and forms; `tests/markdown.c`: Markdown (`tests/markdown_cases.h` is written by `tools/markdown_cases.py` from the
+  .NET `MarkdownTests.cs`)
 - `tools/conformance`: the .NET tool that writes the expected data of `testdata` (a copy of the canonical one in
   z3l.FastHtmlParser; how to run it is in its README)
 - `bench/`: benchmarks in their own CMake project, so the library has no dependencies

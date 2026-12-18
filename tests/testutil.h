@@ -21,4 +21,8 @@ char **list_dir(const char *dir, const char *ext, size_t *count);
 void test_forms(void);
 void test_features_as_dotnet(void);
 
+/* tests/markdown.c */
+void test_markdown(void);
+void test_markdown_as_dotnet(void);
+
 #endif

@@ -61,6 +61,10 @@ extern const unsigned fhp_alpha_ranges[][2];
 extern const size_t fhp_alpha_count;
 extern const unsigned fhp_numeric_ranges[][2];
 extern const size_t fhp_numeric_count;
+extern const unsigned fhp_punctuation_ranges[][2];
+extern const size_t fhp_punctuation_count;
+extern const unsigned fhp_letter_digit_ranges[][2];
+extern const size_t fhp_letter_digit_count;
 extern const fhp_case_map fhp_lower_map[];
 extern const size_t fhp_lower_count;
 extern const fhp_case_map fhp_upper_map[];
@@ -244,6 +248,10 @@ size_t fhp_char_count(fhp_str s);
 int fhp_is_white_space(uint32_t cp); /* Unicode White_Space, as Rust char::is_whitespace / .NET IsWhiteSpace */
 int fhp_is_alphabetic(uint32_t cp);
 int fhp_is_numeric(uint32_t cp);
+/* .NET char.IsPunctuation || char.IsSymbol / char.IsLetterOrDigit of one UTF-16 char: false above U+FFFF, where .NET
+   sees a surrogate. */
+int fhp_is_punctuation_bmp(uint32_t cp);
+int fhp_is_letter_or_digit_bmp(uint32_t cp);
 /* s[i...] starts with whitespace (ASCII or Unicode); size: its length. */
 int fhp_space_at(const char *s, size_t len, size_t i, size_t *size);
 fhp_str fhp_trim(fhp_str s);       /* Unicode whitespace at both ends */
@@ -340,6 +348,9 @@ int fhp_has_class_s(const fhp_doc *doc, fhp_node n, fhp_str cls);
 
 /* text.c */
 fhp_str fhp_clear_tags(fhp_arena *a, fhp_str s);
+/* s[i] is '<': the last byte of the markup there (a comment, a tag, or a tag with invisible content up to its end
+   tag); *ok = 0 for an unterminated tag (the rest is markup). */
+size_t fhp_skip_markup(const char *s, size_t len, size_t i, int *ok);
 fhp_str fhp_clear_tags_line_breaks(fhp_arena *a, fhp_str s);
 int fhp_is_text(const fhp_doc *doc, fhp_node n, fhp_str expected);
 fhp_str fhp_clear_tags_in(fhp_arena *a, fhp_str s, int in_pre);

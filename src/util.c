@@ -462,6 +462,17 @@ int fhp_is_numeric(uint32_t c) {
     return in_ranges(fhp_numeric_ranges, fhp_numeric_count, c);
 }
 
+int fhp_is_punctuation_bmp(uint32_t c) {
+    /* ASCII: every printable char that is not a letter or a digit */
+    if (c < 0x80) return c > ' ' && c < 0x7f && !fhp_is_alpha_ascii((unsigned char)c) && !fhp_is_digit((unsigned char)c);
+    return c <= 0xFFFF && in_ranges(fhp_punctuation_ranges, fhp_punctuation_count, c);
+}
+
+int fhp_is_letter_or_digit_bmp(uint32_t c) {
+    if (c < 0x80) return fhp_is_alpha_ascii((unsigned char)c) || fhp_is_digit((unsigned char)c);
+    return c <= 0xFFFF && in_ranges(fhp_letter_digit_ranges, fhp_letter_digit_count, c);
+}
+
 int fhp_space_at(const char *s, size_t len, size_t i, size_t *size) {
     unsigned char c = (unsigned char)s[i];
     uint32_t cp;

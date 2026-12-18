@@ -406,6 +406,34 @@ FHP_API fhp_str fhp_html_to_text(const char *html, size_t len, fhp_arena *a);
 /* The text of an HTML fragment with the line structure kept, as fhp_text_line_breaks. */
 FHP_API fhp_str fhp_html_to_text_line_breaks(const char *html, size_t len, fhp_arena *a);
 
+/* ----- Markdown -----
+   A document or a tag as Markdown: headings, lists, links, images, tables, code blocks, quotes and emphasis
+   (CommonMark with the GitHub tables, strikethrough and task lists), the same text as z3l.FastHtmlParser's Markdown().
+   - Only what a browser shows is text: head, script, style, noscript, template, comments, svg and form controls are
+     left out.
+   - Whitespace is collapsed as a browser collapses it; lines end with LF, and the result has no line break at its
+     start or end.
+   - Text is escaped only where Markdown would read it as its own: snake_case, 2 * 3 and [1] stay as they are, *text*
+     or a line that starts with # or 1. get a backslash.
+   - Links and images are absolute when the document has a page URL, as fhp_href gives them; a link without an
+     address, with "#" or with a script is written as its text. Lazy images (data-src, data-lazy-src, data-original)
+     give their real address.
+   - A table of data is written as a table (colspan and rowspan as empty cells, an empty heading row when it has none);
+     a table used for the layout of a page as the blocks in its cells.
+   The conversion reads the tags as the parser recorded them; its time grows linearly with the page on any markup. */
+
+/* What Markdown keeps of a page besides its text (bits; 0: links and images). */
+enum {
+    FHP_MARKDOWN_NO_LINKS = 1, /* a link is written as its text (.NET MarkdownOptions.Links = false) */
+    FHP_MARKDOWN_NO_IMAGES = 2 /* images are left out (MarkdownOptions.Images = false) */
+};
+
+/* The tag as Markdown: the tag itself with its content, so a heading gives "## Title", a link "[text](address)", a
+   table a table; FHP_NONE: the whole document. "" when nothing in it is shown. */
+FHP_API fhp_str fhp_markdown(const fhp_doc *doc, fhp_node n, unsigned options, fhp_arena *a);
+/* An HTML fragment or page as Markdown (no page URL: links stay as written). a may not be NULL. */
+FHP_API fhp_str fhp_html_to_markdown(const char *html, size_t len, unsigned options, fhp_arena *a);
+
 #ifdef __cplusplus
 }
 #endif

@@ -624,6 +624,18 @@ static void parse_gumbo(const void *p) {
     gumbo_destroy_output(&kGumboDefaultOptions, g);
 }
 
+/* Markdown of a parsed document (fhp_markdown), the conversion alone */
+typedef struct markdown_job {
+    const fhp_doc *doc;
+    unsigned options;
+} markdown_job;
+
+static void markdown_fast(const void *p) {
+    const markdown_job *job = (const markdown_job *)p;
+    fhp_arena_reset(arena);
+    sink += fhp_markdown(job->doc, FHP_NONE, job->options, arena).len;
+}
+
 static books book_out;
 static quotes quote_out;
 
@@ -767,5 +779,17 @@ int main(int argc, char **argv) {
     row("scrape 10 quotes", "fasthtmlparser CSS", 0, scrape_quotes_fast_css, &quotes_page);
     row("scrape 10 quotes", "lexbor CSS", 0, scrape_quotes_lexbor, &quotes_page);
     row("scrape 10 quotes", "gumbo (tree walk)", 0, scrape_quotes_gumbo, &quotes_page);
+    for (i = 0; i < 4; i++) {
+        static const char *const names[] = {"markdown quotes 11 KB", "markdown laptops 38 KB", "markdown books 51 KB",
+                                            "markdown books x10 510 KB"};
+        markdown_job job;
+        fhp_doc *doc = fhp_parse(parses[i].pg->src, parses[i].pg->len);
+        job.doc = doc;
+        job.options = 0;
+        row(names[i], "fasthtmlparser", parses[i].pg->len, markdown_fast, &job);
+        job.options = FHP_MARKDOWN_NO_LINKS | FHP_MARKDOWN_NO_IMAGES;
+        row(names[i], "fasthtmlparser (no links, no images)", parses[i].pg->len, markdown_fast, &job);
+        fhp_free(doc);
+    }
     return 0;
 }
