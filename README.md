@@ -8,8 +8,8 @@ becomes a flat list of tags that hold only positions in the source. Text, attrib
 ask for them, and a value that needs no decoding is a slice of the page.
 
 The whole API is ported: the parser, attributes, HTML5 entities, visible text and text with line breaks, `find` /
-`find_all`, navigation, links, XPath 1.0, CSS selectors and the one-call shortcuts. Plain C99, no dependencies, one
-header; memory comes from arenas (no allocation per tag or per value), and the API is made for FFI: tags are integer
+`find_all`, navigation, links, forms, XPath 1.0, CSS selectors and the one-call shortcuts. Plain C99, no dependencies,
+one header; memory comes from arenas (no allocation per tag or per value), and the API is made for FFI: tags are integer
 indexes, strings are pointer + length, nothing has to be freed one by one. There are also ports to
 [Go](https://github.com/romanti3172/fasthtmlparser), [Rust](https://github.com/romanti3172/fasthtmlparser-rs),
 [Java](https://github.com/romanti3172/fasthtmlparser-java),
@@ -109,6 +109,40 @@ int main(void) {
 
 The example is built and run by the tests (`tests/example.c`); `test_readme` in `tests/main.c` checks the values.
 
+## Attributes and forms
+
+```c
+/* every attribute in source order, as a browser reads it: name in lower case, value decoded, body as written */
+fhp_attrs attrs = fhp_attributes(doc, link, a);
+for (i = 0; i < attrs.len; i++)
+    printf("%.*s=%.*s\n", (int)attrs.items[i].name.len, attrs.items[i].name.ptr,
+           (int)attrs.items[i].value.len, attrs.items[i].value.ptr);
+/* of duplicate names only the first counts (<a id=1 ID=2> has one id, 1); has_value is 0 for <input disabled> */
+
+/* a form is its <form> tag: fhp_form gives the form of any tag (itself, its form="id" owner, or the enclosing form) */
+fhp_node form = fhp_form(doc, fhp_select_first(doc, FHP_NONE, "input[name=user]"));
+fhp_form_action(doc, form, a);   /* the action made absolute against the page URL, or the page URL */
+fhp_form_method(doc, form);      /* "get", "post" or "dialog" */
+fhp_form_enctype(doc, form);     /* "application/x-www-form-urlencoded", "multipart/form-data" or "text/plain" */
+fhp_form_controls(doc, form, a); /* input, select, textarea and button tags, form="id" ones outside it too */
+fhp_forms(doc, FHP_NONE, a);     /* all forms of the page */
+
+/* what a browser sends when the form is submitted, as ordered name / value pairs; pass the clicked button as the
+   submitter (an ASP.NET postback often needs it), or FHP_NONE */
+fhp_node button = fhp_select_first(doc, form, "input[type=submit]");
+fhp_fields fields = fhp_form_fields(doc, form, button, a);
+fhp_str body = fhp_fields_encode(fields, a); /* "__VIEWSTATE=%2FwEPDwUK%2BLTk%3D&...&btnSearch=Search" */
+```
+
+`fhp_form_fields` follows the HTML form-submission rules: controls without a name and disabled ones (`disabled`, or
+inside `<fieldset disabled>` but not in its first `<legend>`) are left out; a checkbox or radio button is sent only
+when checked, with its value or `on`, and of the radio buttons with one name only the last checked one; a `select`
+sends its selected options (one without `multiple`: the last selected one, or the first enabled option of a drop-down
+with none selected; an option without a value sends its text); a `textarea` sends its text; text inputs drop line
+breaks, `url` and `email` also trim; line breaks are sent as CR LF; submit buttons only as the submitter, an image
+button as `name.x=0` and `name.y=0`; file inputs are left out. `fhp_fields_encode` writes the body as .NET
+`FormUrlEncodedContent` does, in the order of the fields.
+
 ## Conventions
 
 - A tag (`fhp_node`) is its index in document order; `FHP_NONE` (-1) is "no tag". Search functions take the tag to
@@ -152,6 +186,10 @@ LF and with a lone CR.
 - `compile` and `queries`: 569 queries. Whether each one compiles must be the same (119 are invalid); the 228 XPath and
   222 CSS queries that compile are run on every page, on the document and from three tags of the page, and every CSS
   selector is also matched against every tag: 252,447 checks of selected tags and values.
+- `features`: `fhp_attributes` on every tag, and every form (action, method, enctype, controls, the fields without
+  a submitter and with each control as the submitter) and the form of every tag, on the 121 pages and on 492 pages
+  made from the .NET feature tests (`testdata/features`, written by the current .NET version): 13,310 tags with
+  attributes, 204 forms, 873 tags with a form. `forms` has the cases of the .NET `FormTests`.
 - `mangled`: the pages cut, spliced and sprinkled with markup and multi-byte text; every function on every tag and a
   set of queries must run cleanly (`FASTHTML_FUZZ_ROUNDS=50` for a longer run; it passes under AddressSanitizer).
 
@@ -214,11 +252,15 @@ one a scraper sees: the same records out of the same pages.
 - `src/attributes.c`, `src/decode.c`, `src/text.c`: attributes, character references, visible text, text with line
   breaks
 - `src/document.c`: documents, reading tags, navigation, queries; `src/links.c`: href / src, mailto:, tel:
+- `src/forms.c`: `fhp_attributes` and the forms
 - `src/css.c`: CSS selectors; `src/xpath.c`: XPath 1.0; `src/shortcuts.c`: the one-call shortcuts
 - `src/util.c`: arenas, byte search (SSE2), UTF-8 and Unicode helpers
 - `src/tables_gen.c`, `src/unicode_gen.c`: generated by `python tools/gen.py ../fasthtmlparser-rs` from the tables of
   the Rust port (tag names, attribute names, entities) and Python's `unicodedata` (case mappings, letters, whitespace)
-- `tests/`: the conformance tests (with a small JSON reader and SHA-256 of their own)
+- `tests/`: the conformance tests (with a small JSON reader and SHA-256 of their own); `tests/forms.c`: attributes
+  and forms
+- `tools/conformance`: the .NET tool that writes the expected data of `testdata` (a copy of the canonical one in
+  z3l.FastHtmlParser; how to run it is in its README)
 - `bench/`: benchmarks in their own CMake project, so the library has no dependencies
 
 ## License

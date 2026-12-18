@@ -252,6 +252,8 @@ fhp_str fhp_trim_end(fhp_str s);
 fhp_str fhp_trim_ascii_end(fhp_str s);
 /* Case-insensitive equality as Go's strings.EqualFold: ASCII fast path, simple case folding otherwise. */
 int fhp_equal_fold(fhp_str a, fhp_str b);
+/* The lower case of a code point when it is one code point (as .NET ToLowerInvariant: U+0130 stays), else c. */
+uint32_t fhp_lower_simple(uint32_t c);
 /* The lower-case string (Unicode, full mapping); s itself when it is lower-case ASCII already. */
 fhp_str fhp_lower_key(fhp_arena *a, fhp_str s);
 fhp_str fhp_to_lower(fhp_arena *a, fhp_str s);

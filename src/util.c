@@ -527,7 +527,7 @@ static const char *case_lookup(const fhp_case_map *m, size_t n, uint32_t c) {
 }
 
 /* The single-char lower case of c, or c (Rust: to_lowercase giving one char). */
-static uint32_t fold(uint32_t c) {
+uint32_t fhp_lower_simple(uint32_t c) {
     const char *to;
     size_t size;
     uint32_t l;
@@ -551,7 +551,7 @@ int fhp_equal_fold(fhp_str a, fhp_str b) {
         if (i >= a.len || j >= b.len) return i >= a.len && j >= b.len;
         c = fhp_utf8_decode(a.ptr + i, a.len - i, &sa);
         d = fhp_utf8_decode(b.ptr + j, b.len - j, &sb);
-        if (c != d && fold(c) != fold(d)) return 0;
+        if (c != d && fhp_lower_simple(c) != fhp_lower_simple(d)) return 0;
         i += sa;
         j += sb;
     }
