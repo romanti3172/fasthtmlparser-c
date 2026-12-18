@@ -366,6 +366,7 @@ fhp_str fhp_name_s(const fhp_doc *doc, fhp_node n);
 /* links.c */
 fhp_url *fhp_absolute_url(fhp_arena *a, fhp_str s);
 fhp_str fhp_correct_link(fhp_arena *out, fhp_str raw, fhp_str page_url, const fhp_url *base);
+fhp_str fhp_resolve_link(fhp_arena *out, fhp_str link, const fhp_url *base);
 
 /* css.c */
 const fhp_css_tree *fhp_doc_tree(const fhp_doc *doc);

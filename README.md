@@ -8,7 +8,7 @@ becomes a flat list of tags that hold only positions in the source. Text, attrib
 ask for them, and a value that needs no decoding is a slice of the page.
 
 The whole API is ported: the parser, attributes, HTML5 entities, visible text and text with line breaks, `find` /
-`find_all`, navigation, links, forms, Markdown, XPath 1.0, CSS selectors and the one-call shortcuts. Plain C99, no
+`find_all`, navigation, links, forms, Markdown, Sanitize, XPath 1.0, CSS selectors and the one-call shortcuts. Plain C99, no
 dependencies, one header; memory comes from arenas (no allocation per tag or per value), and the API is made for FFI:
 tags are integer indexes, strings are pointer + length, nothing has to be freed one by one. There are also ports to
 [Go](https://github.com/romanti3172/fasthtmlparser), [Rust](https://github.com/romanti3172/fasthtmlparser-rs),
@@ -188,6 +188,55 @@ Options are bits: `FHP_MARKDOWN_NO_LINKS` (.NET `MarkdownOptions.Links = false`:
 The conversion of a parsed page (`bench/`, MSVC, Ryzen 7 3800X): quotes 11 KB 32 µs, laptops 38 KB 53 µs, books 51 KB
 96 µs (61 µs without links and images), books x10 510 KB 0.9 ms.
 
+## Sanitize
+
+`fhp_sanitize` makes untrusted HTML (comments, posts, e-mails, scraped pages) safe to put in a page: an allowlist
+sanitizer whose result is byte for byte the one of the .NET `Sanitize()`.
+
+```c
+fhp_str safe = fhp_sanitize_html("<p onclick=\"steal()\">Hi <script>alert(1)</script></p>", 53, NULL, a);
+/* "<p>Hi </p>" */
+
+fhp_sanitize_options o;
+fhp_sanitize_options_init(&o);                            /* the defaults */
+o.link_rel = "nofollow noopener";                         /* every link gets this rel */
+fhp_sanitize_remove(&o, FHP_SANITIZE_ATTRIBUTES, "style");
+fhp_sanitize_add(&o, FHP_SANITIZE_TAGS, "iframe");        /* video embeds */
+fhp_sanitize_remove(&o, FHP_SANITIZE_REMOVED_WITH_CONTENT, "iframe");
+
+fhp_doc *doc = fhp_parse_url(html, len, "https://example.com/post/1");
+fhp_str comment = fhp_sanitize(doc, FHP_NONE, &o, a);    /* relative links made absolute */
+fhp_str part = fhp_sanitize(doc, fhp_select_first(doc, FHP_NONE, "article"), &o, a);  /* one tag with its content */
+fhp_sanitize_options_free(&o);
+```
+
+- Only the allowed tags, attributes, URL schemes (`http`, `https`, `mailto`, `tel`, relative) and CSS properties with
+  plain values are kept. A tag that is not allowed is left out and its text stays; `script`, `style`, form controls,
+  frames and media go with their content.
+- Never kept, whatever the options say: event handlers (`on*`), `srcdoc`, and the tags `script`, `style`,
+  `template`, `noscript`, `noembed`, `noframes`, `xmp`, `plaintext`, `listing`, `base`, `meta`, `link`, `frame`,
+  `frameset`, `svg` and `math`, whose content a browser does not read as HTML. Hidden schemes (`JaVaScRiPt:`,
+  `jav&#x09;ascript:`, entities, control chars) are found; CSS with `url(`, `expression`, comments or escapes is
+  dropped; `srcset` keeps only its candidates with an allowed URL.
+- The result is written anew: lower-case tags, attributes in double quotes (of the same name only the first), every
+  text and value decoded and escaped, every element closed and the end tags a browser would imply written where it
+  would imply them. Sanitizing the result again changes nothing.
+- One pass over the parsed tags, linear time on any markup (100,000 nested elements, thousands of unclosed ones). The
+  result lives in the arena you pass; `fhp_sanitize_html` parses a fragment first (no page URL: links stay as
+  written).
+
+Options (.NET `SanitizeOptions`): the switches `allow_data_attributes` (keep `data-*`), `allow_data_images` (keep
+`data:image/...` in `src` of `img`, not svg), `absolute_urls` (default 1) and `link_rel` (default NULL); the sets
+`FHP_SANITIZE_TAGS`, `FHP_SANITIZE_ATTRIBUTES`, `FHP_SANITIZE_URL_ATTRIBUTES`, `FHP_SANITIZE_SCHEMES`,
+`FHP_SANITIZE_CSS_PROPERTIES` and `FHP_SANITIZE_REMOVED_WITH_CONTENT`, changed with `fhp_sanitize_add`,
+`fhp_sanitize_remove` and `fhp_sanitize_clear` and read with `fhp_sanitize_contains`, `fhp_sanitize_count` and
+`fhp_sanitize_item` (names compare ignoring case). `fhp_sanitize_options_init` allocates nothing; a set is copied
+from its defaults (`fhp_sanitize_defaults`) on its first change, and `fhp_sanitize_options_free` releases the copies.
+`NULL` options are the defaults.
+
+The pass over a parsed page with its URL (MSVC, Ryzen 7 3800X): quotes 11 KB 60 µs, laptops 38 KB 115 µs, books 51 KB
+175 µs, books x10 510 KB 1.7 ms (the .NET version: 67, 160 and 276 µs for the first three).
+
 ## Conventions
 
 - A tag (`fhp_node`) is its index in document order; `FHP_NONE` (-1) is "no tag". Search functions take the tag to
@@ -241,6 +290,13 @@ LF and with a lone CR.
   `MarkdownTests`, its API, link and option tests, the hostile markup of `MarkdownHardeningTests` (26 pages of 100,000
   nested quotes, lists, bold, tables of 1000 columns and 65,534 rows, ...; each converted twice in milliseconds), pages
   cut anywhere, 4000 pages of random markup, and the Markdown of the 14 fixture pages as the .NET tests save it.
+- `sanitize`: on the same 613 pages, `fhp_sanitize` of the page with the default options and with the two option
+  sets of the conformance tool (`SanitizeA`: `link_rel`, no `style`, `iframe` kept, `ftp`, no `color`; `SanitizeB`:
+  `data-*`, data images, no absolute URLs), of the source without a URL (`fhp_sanitize_html`) and of the 647 blocks
+  must be byte-identical to the .NET ones. Also the known cases and XSS vectors of the .NET `SanitizerTests`, its URL,
+  style and option tests, the hostile markup of `ArticleAndSanitizerHardeningTests` (100,000 nested elements, each
+  page sanitized in milliseconds and stable), 3000 pages of random broken markup (only allowed tags and attributes in
+  the result, and a second pass changes nothing; `FHP_FUZZ_CASES` for more) and fixture pages that keep their text.
 - `mangled`: the pages cut, spliced and sprinkled with markup and multi-byte text; every function on every tag and a
   set of queries must run cleanly (`FASTHTML_FUZZ_ROUNDS=50` for a longer run; it passes under AddressSanitizer).
 

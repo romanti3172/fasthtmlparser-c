@@ -434,6 +434,73 @@ FHP_API fhp_str fhp_markdown(const fhp_doc *doc, fhp_node n, unsigned options, f
 /* An HTML fragment or page as Markdown (no page URL: links stay as written). a may not be NULL. */
 FHP_API fhp_str fhp_html_to_markdown(const char *html, size_t len, unsigned options, fhp_arena *a);
 
+/* ----- Sanitize -----
+   Untrusted HTML made safe to put in a page (comments, posts, e-mails, scraped content): only the allowed tags,
+   attributes, URL schemes and CSS properties are kept, the same result as z3l.FastHtmlParser's Sanitize().
+   - The result is written anew, never copied: kept tags by their lower-case names with their kept attributes in
+     double quotes, text and attribute values decoded and escaped, every opened element closed. Comments, end tags
+     without a start and broken markup give nothing.
+   - Scripts, event handlers (on*), srcdoc, javascript: and other URLs with a scheme that is not allowed, CSS with
+     url() or expression(), and the tags script, style, template, noscript, noembed, noframes, xmp, plaintext,
+     listing, base, meta, link, frame, frameset, svg and math are never written, whatever the options say: in a
+     browser their content is not read as HTML, so escaping it does not make it safe.
+   - A tag that is not allowed is left out and its text stays; script, style, forms controls, frames, media and the
+     like are left out with their content (FHP_SANITIZE_REMOVED_WITH_CONTENT).
+   - With a page URL (fhp_parse_url) relative links and images are made absolute.
+   One pass over the tags as the parser recorded them; the time grows linearly with the size of the HTML. */
+
+/* The sets of the options (.NET SanitizeOptions); names in them are compared ignoring case. */
+enum {
+    FHP_SANITIZE_TAGS = 0,               /* AllowedTags: tags that are kept (default: text, lists, tables, links,
+                                            images, page sections; no forms, frames or media) */
+    FHP_SANITIZE_ATTRIBUTES = 1,         /* AllowedAttributes: kept on every allowed tag (href, src, alt, title,
+                                            class, id, style, table and list attributes, old presentation ones) */
+    FHP_SANITIZE_URL_ATTRIBUTES = 2,     /* UrlAttributes: attributes that hold a URL, checked for its scheme;
+                                            srcset URL by URL */
+    FHP_SANITIZE_SCHEMES = 3,            /* AllowedSchemes: http, https, mailto, tel; a relative URL is kept */
+    FHP_SANITIZE_CSS_PROPERTIES = 4,     /* AllowedCssProperties: properties kept in a style attribute */
+    FHP_SANITIZE_REMOVED_WITH_CONTENT = 5 /* RemovedWithContent: tags left out with their content (script, style,
+                                            form controls, frames, objects, media, title, svg, math) */
+};
+#define FHP_SANITIZE_SET_COUNT 6
+
+struct fhp_sanitize_list;
+
+/* What fhp_sanitize keeps. Start with fhp_sanitize_options_init (the defaults), change the switches and the sets
+   (fhp_sanitize_add, fhp_sanitize_remove), and release with fhp_sanitize_options_free. NULL options: the defaults. */
+typedef struct fhp_sanitize_options {
+    int allow_data_attributes; /* keeps data-* attributes; default 0 */
+    int allow_data_images;     /* keeps data:image/... URLs (png, gif, jpeg, webp, avif, bmp, ico; not svg) in src of
+                                  img; default 0 */
+    int absolute_urls;         /* relative URLs are made absolute when the document has a page URL; default 1 */
+    const char *link_rel;      /* when set, every kept link (a with href) gets this rel, in place of its own:
+                                  "nofollow noopener" for links in comments; default NULL (the link's own rel) */
+    struct fhp_sanitize_list *sets[FHP_SANITIZE_SET_COUNT]; /* NULL: the default set; made by the first change */
+} fhp_sanitize_options;
+
+/* The defaults; allocates nothing. */
+FHP_API void fhp_sanitize_options_init(fhp_sanitize_options *o);
+/* Releases the changed sets (the options are the defaults again; the switches are kept). */
+FHP_API void fhp_sanitize_options_free(fhp_sanitize_options *o);
+/* Adds a name to a set: 1 added, 0 already there, -1 out of memory or a bad argument. */
+FHP_API int fhp_sanitize_add(fhp_sanitize_options *o, int set, const char *name);
+/* Removes a name from a set: 1 removed, 0 not there, -1 out of memory or a bad argument. */
+FHP_API int fhp_sanitize_remove(fhp_sanitize_options *o, int set, const char *name);
+/* Empties a set: 0, or -1 out of memory or a bad argument. */
+FHP_API int fhp_sanitize_clear(fhp_sanitize_options *o, int set);
+/* Whether a set has the name (o may be NULL: the defaults). */
+FHP_API int fhp_sanitize_contains(const fhp_sanitize_options *o, int set, const char *name);
+/* The names in a set (o may be NULL: the defaults), and the default names of a set. */
+FHP_API size_t fhp_sanitize_count(const fhp_sanitize_options *o, int set);
+FHP_API const char *fhp_sanitize_item(const fhp_sanitize_options *o, int set, size_t i);
+FHP_API const char *const *fhp_sanitize_defaults(int set, size_t *count);
+
+/* The tag with its content, sanitized; FHP_NONE: the whole document. The tag itself is kept only when it is allowed
+   (a body gives its content). */
+FHP_API fhp_str fhp_sanitize(const fhp_doc *doc, fhp_node n, const fhp_sanitize_options *options, fhp_arena *a);
+/* An HTML fragment or page, sanitized (no page URL: links stay as written). a may not be NULL. */
+FHP_API fhp_str fhp_sanitize_html(const char *html, size_t len, const fhp_sanitize_options *options, fhp_arena *a);
+
 #ifdef __cplusplus
 }
 #endif
