@@ -16,6 +16,7 @@ struct fhp_url {
     fhp_str raw_query;
     fhp_str fragment; /* decoded */
     fhp_str raw_fragment;
+    int has_fragment; /* a '#', even with nothing after it (System.Uri keeps "page#", net/url drops the '#') */
 };
 
 enum mode { M_PATH, M_HOST, M_USER_PASSWORD, M_FRAGMENT };
@@ -310,6 +311,7 @@ static int parse_url(fhp_arena *a, fhp_str raw, fhp_url *u) {
     if (parse_no_fragment(a, hash < 0 ? raw : head(raw, (size_t)hash), u) != 0) return -1;
     if (hash >= 0) {
         fhp_str frag = tail(raw, (size_t)hash + 1);
+        u->has_fragment = 1;
         if (unescape(a, frag, M_FRAGMENT, &u->fragment) != 0) return -1;
         u->raw_fragment = fhp_str_eq(escape(a, u->fragment, M_FRAGMENT), frag) ? FHP_EMPTY : frag;
     }
@@ -387,9 +389,11 @@ static void resolve_reference(fhp_arena *a, const fhp_url *base, const fhp_url *
     }
     if (r->path.len == 0 && !r->force_query && r->raw_query.len == 0) {
         url->raw_query = base->raw_query;
-        if (r->fragment.len == 0) {
+        if (r->fragment.len == 0 && !r->has_fragment) {
+            /* "" keeps the fragment of the page; "#" has an empty one of its own, as System.Uri reads it */
             url->fragment = base->fragment;
             url->raw_fragment = base->raw_fragment;
+            url->has_fragment = base->has_fragment;
         }
     }
     if (r->path.len == 0 && base->opaque.len) {
@@ -508,7 +512,7 @@ static fhp_str display_string(fhp_arena *out, fhp_arena *tmp, const fhp_url *u) 
         fhp_buf_addc(&b, '?');
         unescape_for_display(tmp, u->raw_query, &b);
     }
-    if (u->fragment.len) {
+    if (u->fragment.len || u->has_fragment) {
         fhp_buf_addc(&b, '#');
         unescape_for_display(tmp, escaped_fragment(tmp, u), &b);
     }
@@ -530,13 +534,20 @@ fhp_url *fhp_absolute_url(fhp_arena *a, fhp_str s) {
 /* The raw attribute value with its character references decoded and made absolute against the page. Percent-escapes
    are part of the URL and are kept. An empty link gives the page URL. */
 fhp_str fhp_correct_link(fhp_arena *out, fhp_str raw, fhp_str page_url, const fhp_url *base) {
-    fhp_str link, result;
-    fhp_url r, u;
-    fhp_arena *tmp;
-    fhp_mark m;
+    fhp_str link;
     if (raw.len == 0) return fhp_s(fhp_strndup(out, page_url.ptr, page_url.len), page_url.len);
     link = fhp_decode(out, raw, 1);
     if (!base) return link;
+    return fhp_resolve_link(out, link, base);
+}
+
+/* A decoded link made absolute against the page (base not NULL): a link with its own scheme, or one that is no URL,
+   is returned as it is. */
+fhp_str fhp_resolve_link(fhp_arena *out, fhp_str link, const fhp_url *base) {
+    fhp_str result;
+    fhp_url r, u;
+    fhp_arena *tmp;
+    fhp_mark m;
     tmp = fhp_scratch();
     m = fhp_arena_mark(tmp);
     /* a link with its own scheme ("https://...", "mailto:...", "file:...") is absolute: "/path" and "//host/path"

@@ -1276,15 +1276,18 @@ static int contains(fhp_str s, const char *sub) { return fhp_index(s.ptr, s.len,
    or with a name. */
 static int is_plain_path(fhp_str link) {
     unsigned char first = (unsigned char)link.ptr[0], last;
+    const char *hash;
     size_t i;
     if (first == '/' ? link.len > 1 && link.ptr[1] == '/' : !(fhp_is_alpha_ascii(first) || fhp_is_digit(first)))
         return 0;
     for (i = 0; i < link.len; i++)
         if (!is_plain_path_char((unsigned char)link.ptr[i])) return 0;
     last = (unsigned char)link.ptr[link.len - 1];
-    /* a name that is or ends with a dot, an empty name, an empty query or fragment */
+    hash = (const char *)memchr(link.ptr, '#', link.len);
+    /* a name that is or ends with a dot, an empty name, an empty query or fragment, a '#' in the fragment (escaped) */
     return !contains(link, "/.") && !contains(link, "./") && !contains(link, "//") && last != '.' && last != '?' &&
-           last != '#' && !contains(link, ".?") && !contains(link, ".#");
+           last != '#' && !contains(link, ".?") && !contains(link, ".#") &&
+           !(hash && memchr(hash + 1, '#', link.len - (size_t)(hash - link.ptr) - 1));
 }
 
 /* The address as fhp_href gives it: character references decoded and, when the page has a URL, made absolute: prefix,

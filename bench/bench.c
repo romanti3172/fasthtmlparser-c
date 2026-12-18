@@ -636,6 +636,12 @@ static void markdown_fast(const void *p) {
     sink += fhp_markdown(job->doc, FHP_NONE, job->options, arena).len;
 }
 
+/* Sanitize of a parsed document (fhp_sanitize), the pass alone */
+static void sanitize_fast(const void *p) {
+    fhp_arena_reset(arena);
+    sink += fhp_sanitize((const fhp_doc *)p, FHP_NONE, NULL, arena).len;
+}
+
 static books book_out;
 static quotes quote_out;
 
@@ -789,6 +795,13 @@ int main(int argc, char **argv) {
         row(names[i], "fasthtmlparser", parses[i].pg->len, markdown_fast, &job);
         job.options = FHP_MARKDOWN_NO_LINKS | FHP_MARKDOWN_NO_IMAGES;
         row(names[i], "fasthtmlparser (no links, no images)", parses[i].pg->len, markdown_fast, &job);
+        fhp_free(doc);
+    }
+    for (i = 0; i < 4; i++) {
+        static const char *const names[] = {"sanitize quotes 11 KB", "sanitize laptops 38 KB", "sanitize books 51 KB",
+                                            "sanitize books x10 510 KB"};
+        fhp_doc *doc = fhp_parse_url(parses[i].pg->src, parses[i].pg->len, "https://example.com/catalogue/page.html");
+        row(names[i], "fasthtmlparser", parses[i].pg->len, sanitize_fast, doc);
         fhp_free(doc);
     }
     return 0;
