@@ -25,6 +25,10 @@ void test_features_as_dotnet(void);
 void test_markdown(void);
 void test_markdown_as_dotnet(void);
 
+/* tests/jsonld.c */
+void test_jsonld(void);
+void test_jsonld_as_dotnet(void);
+
 /* tests/sanitize.c */
 void test_sanitize(void);
 void test_sanitize_as_dotnet(void);

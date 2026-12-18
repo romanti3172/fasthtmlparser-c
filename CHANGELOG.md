@@ -39,12 +39,31 @@ Bringing the port up to z3l.FastHtmlParser 1.9 (to be released as 1.10.0 with th
   613 conformance pages (three option sets, no page URL, 647 blocks); the cases of the .NET `SanitizerTests` and
   `ArticleAndSanitizerHardeningTests`, random markup (safe and stable on a second pass) are in `tests/sanitize.c`.
 
+- JSON-LD: `fhp_jsonld(doc, arena)`, a port of the .NET `JsonLd()`: the schema.org items of the
+  `<script type="application/ld+json">` blocks (arrays and `"@graph"` opened) as `fhp_item` (value in the form of
+  JSON-LD, types without the schema.org prefix, id, position), `fhp_structured_find` / `_find_all` / `_find_by_id`,
+  and the getters `fhp_item_string(s)`, `fhp_item_decimal`, `fhp_item_url(s)`, `fhp_item_item(s)` (references
+  followed), `fhp_item_is`, `fhp_item_has`. Broken blocks are read again with the usual mistakes put right (line breaks
+  and bad escapes in strings, wrappers, several objects, a block escaped as HTML); what still fails is in `errors`.
+  The data lives in the arena and does not need the document. Identical to the .NET data on the 613 conformance
+  pages (every getter of every property, errors, find / find-by-id); the cases of the .NET `JsonLdTests` are in
+  `tests/jsonld.c`.
+- A JSON reader, `fhp_json_parse` / `fhp_json_get` / `fhp_json_write` (`fhp_json` values that keep number text,
+  member order and repeated names), with the rules of `System.Text.Json` as `JsonLd()` uses it, and .NET decimals:
+  `fhp_decimal`, `fhp_json_decimal`, `fhp_decimal_format`, `fhp_decimal_to_double`.
+
 ### Changed
 
 - A link `#` resolves to the page URL with an empty fragment (`page.html?q#`), as `System.Uri` gives it; it kept the
   fragment of the page (`page.html?q#top`), as net/url does.
-- Markdown: a link with a second `#` in its fragment is resolved as `fhp_href` resolves it (the `#` escaped); the fast
-  path for plain links left it as written.
+- Markdown: a link with a second `#` in its fragment is resolved as `fhp_href` resolves it; the fast path for plain
+  links left it as written.
+- Links resolve as `System.Uri` does in more cases (found by comparing the JSON-LD addresses with .NET on random
+  text): backslashes in a path are slashes, a `%` that starts no escape is `%25`, `%2E` is a dot in dot segments,
+  `https:x` with the scheme of the page is relative, `x:` and `:x` are paths, `//` and `///x` (no host) and hosts with
+  characters such as `+`, `!`, `=` or an empty label stay as written, a numeric host is an IPv4 address
+  (`//127.1/x`), an IPv6 host keeps its brackets, a second `#` or a `\` in the fragment and raw control characters
+  stay as written, and U+FFFD and the noncharacters are written escaped (`%EF%BF%BD`).
 
 - Links (`fhp_href`, `fhp_src`, form actions, Markdown) resolve as `System.Uri` does where the net/url rules of the
   port differed: a relative link with control characters (`jav\tascript:x`) or with a `:` after what is no scheme
