@@ -39,7 +39,7 @@ static const char *invisible_content_end(const char *tag, size_t len, size_t *en
 /* s[i] is '<'. The index of the last byte of what is not text there: a comment, a tag, or a tag together with
    invisible content (script, style, ...) up to its end tag. 0: an unterminated tag (*ok = 0). The result may be
    (size_t)-1 when the content runs to... never: find_raw_text_end returns at least tag_end + 1. */
-static size_t skip_markup(const char *s, size_t len, size_t i, int *ok) {
+size_t fhp_skip_markup(const char *s, size_t len, size_t i, int *ok) {
     const char *rest = s + i + 1;
     size_t rest_len = len - i - 1;
     const char *close;
@@ -121,7 +121,7 @@ static void strip_tags(fhp_str str, fhp_buf *dst, int in_pre) {
             int ok;
             size_t last;
             fhp_buf_add(dst, s + run, i - run);
-            last = skip_markup(s, len, i, &ok);
+            last = fhp_skip_markup(s, len, i, &ok);
             if (!ok) {
                 run = len;
                 break;
@@ -224,7 +224,7 @@ int fhp_is_text(const fhp_doc *doc, fhp_node n, fhp_str expected) {
         size_t size;
         if (c == '<' && fhp_is_markup_start(v, len, i)) {
             int ok;
-            size_t last = skip_markup(v, len, i, &ok);
+            size_t last = fhp_skip_markup(v, len, i, &ok);
             if (!ok) break;
             /* <br>, blocks and cells separate words, as in the text */
             if (!prev_space && separates_words(v, len, i)) {

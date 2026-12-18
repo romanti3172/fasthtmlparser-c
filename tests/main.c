@@ -827,6 +827,8 @@ int main(int argc, char **argv) {
     if (!only || strcmp(only, "mangled") == 0) test_mangled_pages();
     if (!only || strcmp(only, "forms") == 0) test_forms();
     if (!only || strcmp(only, "features") == 0) test_features_as_dotnet();
+    if (!only || strcmp(only, "markdown") == 0) test_markdown();
+    if (!only || strcmp(only, "markdown") == 0 || strcmp(only, "features") == 0) test_markdown_as_dotnet();
     fhp_thread_cleanup();
     if (failures) {
         printf("FAILED: %d problems\n", failures);

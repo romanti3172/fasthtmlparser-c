@@ -4,7 +4,8 @@ the Go port, which is generated from the C# sources) and from Python's unicodeda
 - include/fasthtmlparser_names.h: the FHP_TAG_* constants and the FHP_ATTR_* attribute names
 - src/tables_gen.c: tag names and their hash table, the HTML5 optional-end-tag rules, void / raw-text / line-break
   tables and the HTML5 named character references
-- src/unicode_gen.c: White_Space, letters and digits (XPath names), lower / upper case mappings
+- src/unicode_gen.c: White_Space, letters and digits (XPath names), lower / upper case mappings,
+  punctuation and symbols, letters and digits of the BMP (Markdown, as .NET char.Is*)
 
     python tools/gen.py ../fasthtmlparser-rs
 """
@@ -226,10 +227,10 @@ def tables(consts, names, entities, max_name, max_legacy) -> str:
     return "".join(b), defs
 
 
-def ranges(pred):
+def ranges(pred, lo=0x80, hi=0x10FFFF):
     out = []
     start = None
-    for cp in range(0x80, 0x110000):
+    for cp in range(lo, hi + 1):
         if 0xD800 <= cp <= 0xDFFF:
             ok = False
         else:
@@ -240,7 +241,7 @@ def ranges(pred):
             out.append((start, cp - 1))
             start = None
     if start is not None:
-        out.append((start, 0x10FFFF))
+        out.append((start, hi))
     return out
 
 
@@ -255,6 +256,9 @@ def unicode_tables() -> str:
 
     emit_ranges("alpha", ranges(lambda c: unicodedata.category(c)[0] == "L" or unicodedata.category(c) == "Nl"))
     emit_ranges("numeric", ranges(lambda c: unicodedata.category(c) in ("Nd", "Nl", "No")))
+    # .NET char.IsPunctuation / IsSymbol / IsLetterOrDigit for one UTF-16 char (the BMP), for Markdown
+    emit_ranges("punctuation", ranges(lambda c: unicodedata.category(c)[0] in ("P", "S"), 0, 0xFFFF))
+    emit_ranges("letter_digit", ranges(lambda c: unicodedata.category(c)[0] == "L" or unicodedata.category(c) == "Nd", 0, 0xFFFF))
 
     def emit_map(name, f):
         rows = []

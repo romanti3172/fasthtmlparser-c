@@ -121,6 +121,9 @@ static int valid_encoded(fhp_str s, enum mode mode) {
     size_t i;
     for (i = 0; i < s.len; i++) {
         unsigned char c = (unsigned char)s.ptr[i];
+        /* System.Uri keeps a path as written where net/url escapes it anew: spaces, control characters and non-ASCII
+           text in it do not make "(", "%2F" and the like of the source change ("/a b/c(d)" stays as it is) */
+        if (mode == M_PATH && (c <= ' ' || c >= 0x7f)) continue;
         switch (c) {
         case '!': case '$': case '&': case '\'': case '(': case ')': case '*': case '+': case ',': case ';':
         case '=': case ':': case '@': case '[': case ']': case '%':
@@ -256,13 +259,10 @@ static int parse_authority(fhp_arena *a, fhp_url *u, fhp_str authority) {
 }
 
 static int parse_no_fragment(fhp_arena *a, fhp_str raw, fhp_url *u) {
-    size_t i;
     fhp_str scheme, rest;
     ptrdiff_t q;
-    for (i = 0; i < raw.len; i++) {
-        unsigned char c = (unsigned char)raw.ptr[i];
-        if (c < 0x20 || c == 0x7f) return -1; /* invalid control character in URL */
-    }
+    /* Unlike net/url, control characters are no error: System.Uri keeps them in a relative link ("jav\tascript:x"
+       is a path on the page's site). */
     memset(u, 0, sizeof *u);
     u->scheme = u->opaque = u->user = u->host = u->path = u->raw_path = FHP_EMPTY;
     u->raw_query = u->fragment = u->raw_fragment = FHP_EMPTY;
@@ -282,19 +282,13 @@ static int parse_no_fragment(fhp_arena *a, fhp_str raw, fhp_url *u) {
         rest = head(rest, (size_t)q);
     }
 
-    if (!(rest.len && rest.ptr[0] == '/')) {
-        ptrdiff_t slash;
-        fhp_str segment;
-        if (u->scheme.len) {
-            /* rootless paths are opaque (RFC 3986) */
-            u->opaque = rest;
-            return 0;
-        }
-        /* a relative-path reference: the first segment cannot contain ':' */
-        slash = first_index(rest, '/');
-        segment = slash < 0 ? rest : head(rest, (size_t)slash);
-        if (first_index(segment, ':') >= 0) return -1;
+    if (!(rest.len && rest.ptr[0] == '/') && u->scheme.len) {
+        /* rootless paths are opaque (RFC 3986) */
+        u->opaque = rest;
+        return 0;
     }
+    /* A relative-path reference with a ':' in its first segment is an error for net/url; for System.Uri it is a path
+       when what is before the ':' is no scheme ("java script:x", "1a:b"). */
 
     if ((u->scheme.len || !(rest.len >= 3 && memcmp(rest.ptr, "///", 3) == 0)) && rest.len >= 2 &&
         memcmp(rest.ptr, "//", 2) == 0) {

@@ -20,3 +20,18 @@ Bringing the port up to z3l.FastHtmlParser 1.9 (to be released as 1.10.0 with th
   and the cases of the .NET `FormTests` (`test_forms`). The conformance tool is now in `tools/conformance` (a copy of
   the canonical one in z3l.FastHtmlParser), and `testdata/features` holds the .NET data of all features (Markdown,
   Sanitize, JSON-LD and Article too, for the next stages).
+- Markdown: `fhp_markdown(doc, n, options, arena)` (a tag with its content, or `FHP_NONE` for the document) and
+  `fhp_html_to_markdown`, a port of the .NET `Markdown()` / `HtmlText.ToMarkdown`: headings, emphasis, links and
+  images (absolute against the page URL, lazy images), lists and task lists, definition lists, quotes, code spans and
+  fenced code blocks with their language, GitHub tables (colspan / rowspan, layout tables as blocks), escaping only
+  where Markdown would read the text as its own. Options `FHP_MARKDOWN_NO_LINKS`, `FHP_MARKDOWN_NO_IMAGES`. One pass
+  over the tags, linear time on hostile markup. The output is byte-identical to the .NET one on the 613 conformance
+  pages (page, options, no page URL, 647 blocks); the cases of the .NET `MarkdownTests` and `MarkdownHardeningTests`
+  and the saved Markdown of the fixture pages are in `tests/markdown.c`.
+
+### Changed
+
+- Links (`fhp_href`, `fhp_src`, form actions, Markdown) resolve as `System.Uri` does where the net/url rules of the
+  port differed: a relative link with control characters (`jav\tascript:x`) or with a `:` after what is no scheme
+  (`java script:x`) is resolved against the page instead of being returned as written, and a path with spaces or
+  non-ASCII text keeps the rest as written (`/a b/c(d)` gave `/a b/c%28d%29`, `a%2Fb c` gave `a/b c`).
