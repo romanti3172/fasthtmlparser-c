@@ -43,7 +43,7 @@ extern "C" {
 #define FHP_API
 #endif
 
-#define FHP_VERSION "0.1.5"
+#define FHP_VERSION "1.10.0"
 
 typedef struct fhp_doc fhp_doc;
 typedef struct fhp_arena fhp_arena;
