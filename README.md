@@ -140,8 +140,8 @@ when checked, with its value or `on`, and of the radio buttons with one name onl
 sends its selected options (one without `multiple`: the last selected one, or the first enabled option of a drop-down
 with none selected; an option without a value sends its text); a `textarea` sends its text; text inputs drop line
 breaks, `url` and `email` also trim; line breaks are sent as CR LF; submit buttons only as the submitter, an image
-button as `name.x=0` and `name.y=0`; file inputs are left out. `fhp_fields_encode` writes the body as .NET
-`FormUrlEncodedContent` does, in the order of the fields.
+button as `name.x=0` and `name.y=0`; file inputs are left out. `fhp_fields_encode` writes the body as a browser
+does (ASCII letters, digits and `*-._` as they are, a space as `+`, the rest `%XX`), in the order of the fields.
 
 ## Markdown
 

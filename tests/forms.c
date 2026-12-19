@@ -303,7 +303,7 @@ static void test_fields_encode(void) {
     fhp_arena *a = fhp_arena_new(0);
     fields.items = items;
     fields.len = 2;
-    CHECK(eq(fhp_fields_encode(fields, a), "a+b=x%2By%26z%3D~%2A&%C3%BC=-._"));
+    CHECK(eq(fhp_fields_encode(fields, a), "a+b=x%2By%26z%3D%7E*&%C3%BC=-._"));
     fields.len = 0;
     CHECK(eq(fhp_fields_encode(fields, a), ""));
     fhp_arena_free(a);

@@ -432,13 +432,13 @@ fhp_fields fhp_form_fields(const fhp_doc *doc, fhp_node form, fhp_node submitter
     return out;
 }
 
-/* As .NET FormUrlEncodedContent: Uri.EscapeDataString (letters, digits and "-._~" stay), a space as '+'. */
+/* As a browser (WHATWG application/x-www-form-urlencoded): letters, digits and "*-._" stay, a space as '+'. */
 static void url_encode(fhp_buf *b, fhp_str s) {
     static const char hex[] = "0123456789ABCDEF";
     size_t i;
     for (i = 0; i < s.len; i++) {
         unsigned char c = (unsigned char)s.ptr[i];
-        if (fhp_is_alpha_ascii(c) || fhp_is_digit(c) || c == '-' || c == '.' || c == '_' || c == '~') {
+        if (fhp_is_alpha_ascii(c) || fhp_is_digit(c) || c == '*' || c == '-' || c == '.' || c == '_') {
             fhp_buf_addc(b, (char)c);
         } else if (c == ' ') {
             fhp_buf_addc(b, '+');
