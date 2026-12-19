@@ -15,7 +15,7 @@ Bringing the port up to z3l.FastHtmlParser 1.9 (to be released as 1.10.0 with th
   `fhp_form_controls` and `fhp_form_fields(doc, form, submitter, arena)`: the name / value pairs a browser submits,
   by the HTML form-submission rules (disabled controls and fieldsets, checkboxes and radio buttons, selects,
   textareas, `form="id"`, the submitter, image buttons, CR LF line breaks). `fhp_fields_encode` writes them as an
-  urlencoded body, in their order.
+  urlencoded body, as a browser does, in their order.
 - Conformance with the .NET version for these features (`test_features_as_dotnet` in `tests/forms.c`) on 613 pages,
   and the cases of the .NET `FormTests` (`test_forms`). The conformance tool is now in `tools/conformance` (a copy of
   the canonical one in z3l.FastHtmlParser), and `testdata/features` holds the .NET data of all features (Markdown,

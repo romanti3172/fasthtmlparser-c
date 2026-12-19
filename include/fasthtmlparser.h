@@ -219,8 +219,8 @@ FHP_API fhp_nodes fhp_form_controls(const fhp_doc *doc, fhp_node form, fhp_arena
      needs it), or FHP_NONE; an image button sends name.x=0 and name.y=0;
    - file inputs are left out. */
 FHP_API fhp_fields fhp_form_fields(const fhp_doc *doc, fhp_node form, fhp_node submitter, fhp_arena *a);
-/* The fields as an application/x-www-form-urlencoded body ("a=1&b=x+y"), in their order, as .NET
-   FormUrlEncodedContent writes it. a may not be NULL. */
+/* The fields as an application/x-www-form-urlencoded body ("a=1&b=x+y"), in their order, encoded as a browser
+   does: ASCII letters, digits and "*-._" stay, a space is '+', every other byte is %XX. a may not be NULL. */
 FHP_API fhp_str fhp_fields_encode(fhp_fields fields, fhp_arena *a);
 
 /* ----- navigation ----- */

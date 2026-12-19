@@ -62,6 +62,8 @@ if(FHP_BUILD_TESTS)
   set_target_properties(fhp_tests PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
   target_link_libraries(fhp_tests PRIVATE fasthtmlparser)
   target_include_directories(fhp_tests PRIVATE src)
+  # the tests build file names in fixed buffers on purpose
+  target_compile_options(fhp_tests PRIVATE $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>)
   if(MSVC)
     target_compile_options(fhp_tests PRIVATE /W3 /utf-8)
     target_compile_definitions(fhp_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
