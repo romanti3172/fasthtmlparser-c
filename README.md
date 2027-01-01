@@ -1,23 +1,27 @@
 # fasthtmlparser (C)
 
-**Website:** [fasthtmlparser.com](https://fasthtmlparser.com): try the parser on any page, documentation and every language.
-
 C99 port of [z3l.FastHtmlParser](https://github.com/romanti3172/z3l.FastHtmlParser): a fast HTML / XML parser for
 scraping, with **XPath 1.0** and **CSS selectors**. It is built for extracting data, not for building a DOM: a page
 becomes a flat list of tags that hold only positions in the source. Text, attributes and entities are read when you
 ask for them, and a value that needs no decoding is a slice of the page.
 
-The whole API is ported: the parser, attributes, HTML5 entities, visible text and text with line breaks, `find` /
-`find_all`, navigation, links, forms, Markdown, Sanitize, JSON-LD, XPath 1.0, CSS selectors and the one-call shortcuts. Plain C99, no
-dependencies, one header; memory comes from arenas (no allocation per tag or per value), and the API is made for FFI:
-tags are integer indexes, strings are pointer + length, nothing has to be freed one by one. There are also ports to
-[Go](https://github.com/romanti3172/fasthtmlparser), [Rust](https://github.com/romanti3172/fasthtmlparser-rs),
-[Java](https://github.com/romanti3172/fasthtmlparser-java),
-[JavaScript / TypeScript](https://github.com/romanti3172/fasthtmlparser-js),
-[Python](https://github.com/romanti3172/fasthtmlparser-py), [PHP](https://github.com/romanti3172/fasthtmlparser-php)
-and [Ruby](https://github.com/romanti3172/fasthtmlparser-rb).
+Plain C99, one header, no dependencies. Memory comes from arenas, with no allocation per tag or per value, and the API is made for
+FFI: tags are integer indexes, strings are pointer + length.
 
-## Build
+**[fasthtmlparser.com](https://fasthtmlparser.com)** · [Documentation](https://fasthtmlparser.com/docs) · [Benchmarks](#benchmarks) · [License](#license)
+
+## Features
+
+- **CSS selectors and XPath 1.0**: `fhp_select()`, `fhp_xpath_select()`, or compiled once and reused.
+- **Text as a reader sees it**, attributes decoded, links made absolute.
+- **Forms** as a browser submits them: `fhp_form_fields()`.
+- **HTML to Markdown** with tables, lists and code blocks: `fhp_markdown()`.
+- **HTML sanitizer** for untrusted markup: `fhp_sanitize()`.
+- **JSON-LD**: the schema.org products, prices and articles of a page: `fhp_jsonld()`.
+- **The same results** as the .NET original and the ports to [other languages](https://fasthtmlparser.com/#languages), checked on the same test pages.
+- Article extraction (Readability) is not in this port.
+
+## Install
 
 CMake 3.16+, any C99 compiler: gcc, clang, MSVC (Visual Studio 2015 and later).
 
@@ -41,7 +45,36 @@ target_link_libraries(your_app PRIVATE fasthtmlparser)   # or fasthtmlparser_sha
 Or just add the files of `src/` to your build and `include/` to the include path. On x86-64 the byte searches use
 SSE2; other CPUs get the portable code (`-DFHP_NO_SIMD` forces it).
 
-## Example
+## Quick start
+
+```c
+#include <stdio.h>
+#include <string.h>
+#include "fasthtmlparser.h"
+
+int main(void) {
+    const char *html = "<article class='book'><h3><a href='b/1'>A Light in the Attic</a></h3><p class='price'>51.77</p></article>";
+    fhp_doc *doc = fhp_parse_url(html, strlen(html), "https://example.com/");
+    fhp_arena *a = fhp_arena_new(0);          /* holds every result; freed once */
+
+    fhp_str title = fhp_text(doc, fhp_select_first(doc, FHP_NONE, "article.book h3 a"), a);
+    fhp_str markdown = fhp_markdown(doc, FHP_NONE, 0, a);
+    printf("%.*s\n%.*s\n", (int)title.len, title.ptr, (int)markdown.len, markdown.ptr);
+
+    fhp_arena_free(a);
+    fhp_free(doc);
+}
+```
+
+## Documentation
+
+- [Documentation](https://fasthtmlparser.com/docs) and [guides](https://fasthtmlparser.com/guides): HTML to Markdown, article
+  extraction, JSON-LD.
+- Try it without installing: [the tag tree, CSS and XPath of any page](https://fasthtmlparser.com/#try), [a page as Markdown](https://htmltomarkdown.fasthtmlparser.com).
+- Below: [the API in one page](#the-api-in-one-page), [attributes and forms](#attributes-and-forms), [markdown](#markdown), [sanitize](#sanitize), [structured data (JSON-LD)](#structured-data-json-ld),
+  [benchmarks](#benchmarks).
+
+## The API in one page
 
 ```c
 #include <stdio.h>
@@ -445,10 +478,11 @@ one a scraper sees: the same records out of the same pages.
 
 ## License
 
-Same terms as [z3l.FastHtmlParser](https://github.com/romanti3172/z3l.FastHtmlParser): the
-[PolyForm Small Business License 1.0.0](https://polyformproject.org/licenses/small-business/1.0.0)
-(SPDX `PolyForm-Small-Business-1.0.0`), free for individuals and for companies with fewer than 100 people and
-under about USD 1 million revenue, including commercial use; see [LICENSE.md](LICENSE.md).
-Larger companies need a one-time [commercial license](https://github.com/romanti3172/z3l.FastHtmlParser/blob/main/COMMERCIAL-LICENSE.md)
-(USD 1,000, all z3l libraries): [pricing](https://fasthtmlparser.com/#pricing).
-Source-available, not an OSI open-source license.
+**Source-available.** Free for individuals and for companies with fewer than 100 people and under about USD 1 million
+annual revenue, commercial use included. Larger organizations pay once: USD 1,000 for every z3l library, all versions
+([commercial license](https://github.com/romanti3172/z3l.FastHtmlParser/blob/main/COMMERCIAL-LICENSE.md),
+[pricing](https://fasthtmlparser.com/#pricing)).
+
+The free part is the [PolyForm Small Business License 1.0.0](https://polyformproject.org/licenses/small-business/1.0.0)
+(SPDX `PolyForm-Small-Business-1.0.0`) with additional permissions: see [LICENSE.md](LICENSE.md). It is not an
+OSI open-source license.
